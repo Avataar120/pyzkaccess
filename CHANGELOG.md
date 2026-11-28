@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.4 - 2026-11-28
+
+- **C3 panels (C3-100/200/400) with a recent firmware** (#1): their real-time log sends 36-byte
+  records (UserID as a 24-byte text) instead of 16. `poll()` / `parse_rtlog()` now detect the
+  format, remember it per device (`detected_rtlog_format`) and accept `rtlog_format=16|36` to
+  force it. The error for an unknown format now shows the payload.
+- Logs: at DEBUG level, each new real-time log answer (split into records), the table layout
+  and every table read with its decoded rows. Fingerprint templates are logged as size + hash
+  only, passwords are masked.
+- Home Assistant integration: new option *Real-time log format* (Auto / 16 bytes / 36 bytes);
+  the detected format is remembered across restarts and shown in the options and diagnostics,
+  along with the device name.
+- Emulator: `--rtlog-format 36` (and `DeviceState(rtlog_format=36)`) to emulate a C3 panel.
+- README: how to collect debug logs and diagnostics from Home Assistant for an issue.
+
 ## 0.6.3 - 2026-11-24
 
 - Home Assistant integration: **two cards per category** (category numbering). The device
