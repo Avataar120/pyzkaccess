@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.5 - 2026-11-28
+
+- **C3 panels** (#1, second report): their tables declare the UserID as a string (`Pin=s3` in
+  `user`, `userauthorize`, `templatev10`...) where the MA500 uses an integer. The library now
+  decodes a decimal text `Pin` as an `int`, so both kinds of devices give the same rows and the
+  Home Assistant integration no longer fails with `unsupported operand type(s) for -: 'str'
+  and 'int'`. A text UserID that is not a plain number (`"007"`, `"A12"`) stays a string; the
+  integration ignores it and says so once in the log.
+- Emulator: `C3_TABLE_CONFIG` and `--c3` (text UserIDs + 36-byte real-time log), as reported
+  by a C3-400.
+
 ## 0.6.4 - 2026-11-28
 
 - **C3 panels (C3-100/200/400) with a recent firmware** (#1): their real-time log sends 36-byte
