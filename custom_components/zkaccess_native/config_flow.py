@@ -15,9 +15,9 @@ from homeassistant.helpers.selector import (SelectOptionDict, SelectSelector, Se
                                             SelectSelectorMode)
 from pyzkaccess_native import DeviceError, DiscoveredDevice, ZKAccess, ZKError, discover, scan
 
-from .const import (CONF_OPEN_SECONDS, CONF_POLL_INTERVAL, CONF_SYNC_CLOCK, DEFAULT_OPEN_SECONDS,
-                    DEFAULT_POLL_INTERVAL, DEFAULT_PORT, DEFAULT_SYNC_CLOCK, DOMAIN, POLL_INTERVAL_MAX,
-                    POLL_INTERVAL_MIN)
+from .const import (CONF_OPEN_SECONDS, CONF_POLL_INTERVAL, CONF_RTLOG_FORMAT, CONF_SYNC_CLOCK, DEFAULT_OPEN_SECONDS,
+                    DEFAULT_POLL_INTERVAL, DEFAULT_PORT, DEFAULT_RTLOG_FORMAT, DEFAULT_SYNC_CLOCK, DOMAIN,
+                    POLL_INTERVAL_MAX, POLL_INTERVAL_MIN, RTLOG_FORMATS)
 
 
 CONF_NETWORKS = "networks"
@@ -263,4 +263,12 @@ class ZKAccessOptionsFlow(OptionsFlow):
             vol.Required(CONF_OPEN_SECONDS, default=opts.get(CONF_OPEN_SECONDS, DEFAULT_OPEN_SECONDS)):
                 vol.All(int, vol.Range(min=1, max=254)),
             vol.Required(CONF_SYNC_CLOCK, default=opts.get(CONF_SYNC_CLOCK, DEFAULT_SYNC_CLOCK)): bool,
-        }))
+            vol.Required(CONF_RTLOG_FORMAT, default=opts.get(CONF_RTLOG_FORMAT, DEFAULT_RTLOG_FORMAT)):
+                SelectSelector(SelectSelectorConfig(options=list(RTLOG_FORMATS), mode=SelectSelectorMode.DROPDOWN,
+                                                    translation_key=CONF_RTLOG_FORMAT)),
+        }), description_placeholders={"detected": self._detected()})
+
+    def _detected(self) -> str:
+        coord = getattr(self.config_entry, "runtime_data", None)
+        size = getattr(getattr(coord, "client", None), "detected_rtlog_format", None)
+        return str(size) if size else "—"

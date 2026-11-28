@@ -49,7 +49,9 @@ class DeviceState:
 
     def __init__(self, table_config: str = DEFAULT_TABLE_CONFIG, password: str = "",
                  buffer_threshold: int = 4096, chunk_size: int = 1024,
-                 multi_condition_delete: bool = False):
+                 multi_condition_delete: bool = False, rtlog_format: int = 16):
+        #: RTLog record size answered: 16 (MA500) or 36 (C3 panels, UserID as text).
+        self.rtlog_format = rtlog_format
         self.tables: Dict[str, Table] = codec.parse_table_config(table_config)
         self.table_config = table_config
         self.data: Dict[str, List[Row]] = {name: [] for name in self.tables}
@@ -150,7 +152,11 @@ class DeviceState:
         events, self.pending_events = self.pending_events, []
         stamp = codec.encode_datetime(datetime.now()).to_bytes(4, "little")
         status = bytes(4) + bytes(self.door_sensors[:4]) + bytes([0, 0, 255, 0]) + stamp
-        return b"".join(events) + status
+        records = events + [status]
+        if self.rtlog_format == 36:
+            records = [r[0:4] + str(int.from_bytes(r[4:8], "little")).encode().ljust(24, b"\x00") + r[8:16]
+                       for r in records]
+        return b"".join(records)
 
     def control(self, payload: bytes) -> None:
         self.controls.append(tuple(payload))
@@ -279,8 +285,11 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=4370)
     parser.add_argument("--password", default="")
+    parser.add_argument("--rtlog-format", type=int, choices=(16, 36), default=16,
+                        help="real-time log record size (36 = C3 panels with a recent firmware)")
     args = parser.parse_args()
-    server = Emulator(args.host, args.port, DeviceState(password=args.password))
+    server = Emulator(args.host, args.port,
+                      DeviceState(password=args.password, rtlog_format=args.rtlog_format))
     print(f"Emulated device listening on {args.host}:{server.port} (Ctrl+C to stop)")
     try:
         server.serve_forever()

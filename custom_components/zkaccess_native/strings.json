@@ -78,7 +78,11 @@
         "data": {
           "poll_interval": "Real-time log polling interval (s, 0.3 to 3)",
           "open_seconds": "Door open duration (s)",
-          "sync_clock": "Set the device clock on connection"
+          "sync_clock": "Set the device clock on connection",
+          "rtlog_format": "Real-time log format"
+        },
+        "data_description": {
+          "rtlog_format": "Auto: detected on the first answers, then remembered (detected: {detected}). Force 16 bytes (MA500 and most readers) or 36 bytes (C3 panels with a recent firmware) only if events are not decoded."
         }
       }
     }
@@ -327,6 +331,13 @@
     "device": {
       "options": {
         "manual": "Enter the address"
+      }
+    },
+    "rtlog_format": {
+      "options": {
+        "auto": "Auto (recommended)",
+        "16": "16 bytes (MA500, most readers)",
+        "36": "36 bytes (C3-100/200/400, recent firmware)"
       }
     }
   },

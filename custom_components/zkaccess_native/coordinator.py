@@ -23,7 +23,7 @@ from pyzkaccess_native import (AccessEvent, DeviceError, DeviceInfo, DoorStatus,
                                ZKConnectionError, ZKError)
 from pyzkaccess_native.events import DENIED_EVENTS, GRANTED_EVENTS
 
-from .const import (CONF_POLL_INTERVAL, CONF_SYNC_CLOCK, DEFAULT_SECOND_WINDOW, DEFAULT_SYNC_CLOCK, DOMAIN,
+from .const import (CONF_POLL_INTERVAL, CONF_RTLOG_FORMAT, CONF_SYNC_CLOCK, DEFAULT_SECOND_WINDOW, DEFAULT_SYNC_CLOCK, DOMAIN,
                     ENROLL_TIMEOUT_SECONDS, EVENT_ACCESS, IDENTIFY_PINS, PANEL_URL, RESULT_ACTION,
                     RESULT_DENIED, RESULT_GRANTED, RESULT_OTHER, RETRY_MAX_SECONDS, RETRY_MIN_SECONDS,
                     SNAPSHOT_REFRESH_SECONDS, TOGGLE_INACTIVE_STATES)
@@ -47,9 +47,13 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
         super().__init__(hass, _LOGGER, name=DOMAIN, config_entry=entry,
                          update_interval=timedelta(seconds=interval), always_update=False)
         self.live_options: dict[str, Any] = dict(entry.options)
+        forced = entry.options.get(CONF_RTLOG_FORMAT, "auto")
         self.client = ZKAccess(entry.data[CONF_HOST], entry.data.get(CONF_PORT, 4370),
-                               entry.data.get(CONF_PASSWORD, ""))
+                               entry.data.get(CONF_PASSWORD, ""),
+                               rtlog_format=int(forced) if forced in ("16", "36") else None)
         self.store = store
+        # Record format detected on an earlier run: no guess needed after a restart.
+        self.client.detected_rtlog_format = store.data.get("rtlog_format")
         self.info: Optional[DeviceInfo] = None
         backup_dir = Path(hass.config.path(DOMAIN, "backups", entry.unique_id or entry.entry_id))
         self.manager = AccessManager(self.client, store, backup_dir,
@@ -140,6 +144,10 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
     def _poll_locked(self) -> tuple[list[Any], Optional[dict[str, Any]], Optional[int]]:
         self._ensure_connected()
         records = self.client.poll()
+        detected = self.client.detected_rtlog_format
+        if detected and detected != self.store.data.get("rtlog_format"):
+            self.store.data["rtlog_format"] = detected
+            self.store.save()
         raw = None
         if self._snapshot_at is None or time.monotonic() - self._snapshot_at > SNAPSHOT_REFRESH_SECONDS:
             raw = self.manager.read_raw()

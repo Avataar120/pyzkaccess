@@ -6,6 +6,9 @@ DOMAIN = "zkaccess_native"
 CONF_POLL_INTERVAL = "poll_interval"
 CONF_OPEN_SECONDS = "open_seconds"
 CONF_SYNC_CLOCK = "sync_clock"
+#: Real-time log record format: "auto" (detected, then remembered), "16" or "36" bytes.
+CONF_RTLOG_FORMAT = "rtlog_format"
+RTLOG_FORMATS = ("auto", "16", "36")
 
 DEFAULT_PORT = 4370
 DEFAULT_POLL_INTERVAL = 1.0  # seconds between two real-time log polls
@@ -13,6 +16,7 @@ POLL_INTERVAL_MIN = 0.3
 POLL_INTERVAL_MAX = 3.0
 DEFAULT_OPEN_SECONDS = 5
 DEFAULT_SYNC_CLOCK = True
+DEFAULT_RTLOG_FORMAT = "auto"
 
 #: How often the user / template / authorization tables are re-read (seconds).
 SNAPSHOT_REFRESH_SECONDS = 30

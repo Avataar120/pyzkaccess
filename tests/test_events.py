@@ -32,3 +32,40 @@ def test_repeat_detector_uses_event_time():
     assert rep.check(100, when=500.0) is False
     assert rep.check(100, when=502.0) is True
     assert rep.check(100, when=520.0) is False
+
+
+# Issue #1: C3-400 answering 36-byte records (UserID as text).
+C3_STATUS = bytes.fromhex("00000000" "3136383433303039" + "00" * 16 + "c8" "00" "ff" "00" "86b98933")
+
+
+def _ext_event(user_id: str, card: int = 0, verify=1, door=1, event=0x0e) -> bytes:
+    pin = user_id.encode().ljust(24, b"\x00")
+    return card.to_bytes(4, "little") + pin + bytes([verify, door, event, 0]) + bytes.fromhex("84d38333")
+
+
+def test_extended_status_from_issue_1():
+    recs = parse_rtlog(C3_STATUS * 10)  # the 360-byte answer of the report
+    assert len(recs) == 10 and all(isinstance(r, DoorStatus) for r in recs)
+    assert recs[0].sensors == [DoorSensor.CLOSED] * 4 and recs[0].door_open(4) is False
+    assert str(recs[0].time) == "2026-11-26 16:25:42"
+
+
+def test_extended_event():
+    rec = parse_rtlog(_ext_event("100", card=1234567))[0]
+    assert isinstance(rec, AccessEvent) and rec.user_id == 100 and rec.card == 1234567
+    assert rec.event == EventType.FINGERPRINT_OPEN and rec.door == 1 and rec.granted
+    assert rec.time.year == 2026
+
+
+def test_ambiguous_length_144():
+    from pyzkaccess_native.events import rtlog_record_size
+    ext = _ext_event("100") + C3_STATUS * 3  # 144 bytes, 36-byte records
+    assert rtlog_record_size(ext) == 36 and len(parse_rtlog(ext)) == 4
+    short = bytes.fromhex("00000000" "64000000" "01" "01" "0e" "00" "84d38333") * 9  # 144, 16-byte
+    assert rtlog_record_size(short) == 16 and len(parse_rtlog(short)) == 9
+
+
+def test_bad_length_reports_payload():
+    import pytest
+    with pytest.raises(ValueError, match="neither"):
+        parse_rtlog(b"\x00" * 20)

@@ -20,6 +20,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ZKConfi
     return async_redact_data({
         "entry": {"data": dict(entry.data), "options": dict(entry.options)},
         "device": {"firmware": info.firmware if info else None, "machine_type": info.machine_type if info else None,
+                   "device_name": info.device_name if info else None,
+                   "rtlog_format": {"forced": coord.client.rtlog_format,
+                                    "detected": coord.client.detected_rtlog_format},
                    "lock_count": info.lock_count if info else None, "connected": coord.last_update_success,
                    "clock_offset": coord.clock_offset},
         "settings": {"numbering": store["numbering"], "second_window": store.get("second_window"),

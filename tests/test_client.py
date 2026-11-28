@@ -257,3 +257,44 @@ def test_rename_keeps_slot_and_templates(dev):
     assert dev.repair_template_slots() == [109]
     assert [t.slot for t in dev.get_templates(109)] == [moved] and dev.check_template_slots() == []
     assert dev.get_templates(109)[0].template == b"N" * 40
+
+
+def test_c3_36_byte_rtlog_detected_and_logged(dev, emu, caplog):
+    import logging
+    emu.state.rtlog_format = 36
+    emu.state.push_event(EventType.FINGERPRINT_OPEN, user_id=100)
+    with caplog.at_level(logging.DEBUG, logger="pyzkaccess_native"):
+        recs = dev.poll()
+    assert recs[0].user_id == 100 and recs[0].event == EventType.FINGERPRINT_OPEN
+    assert dev.detected_rtlog_format == 36
+    assert "uses 36-byte records" in caplog.text and "RTLog 72 bytes" in caplog.text
+    # 4 events + status = 180 bytes; 3 events + status = 144 (ambiguous): the detected format wins.
+    for _ in range(3):
+        emu.state.push_event(EventType.FINGERPRINT_OPEN, user_id=7)
+    recs = dev.poll()
+    assert [r.user_id for r in recs[:3]] == [7, 7, 7] and len(recs) == 4
+
+
+def test_forced_rtlog_format_mismatch_logs_payload(emu, caplog):
+    from pyzkaccess_native import ZKAccess
+    emu.state.rtlog_format = 36
+    with ZKAccess("127.0.0.1", emu.port, rtlog_format=16) as forced:
+        with pytest.raises(ValueError):
+            forced.poll()
+    assert "cannot decode the real-time log (36 bytes" in caplog.text
+
+
+def test_table_reads_logged_without_template_bytes(dev, caplog):
+    import hashlib
+    import logging
+    tpl = bytes(range(200))
+    dev.save_user(User(user_id=42, name="x", password="1234"))
+    dev.save_template(Template(user_id=42, template=tpl))
+    with caplog.at_level(logging.DEBUG, logger="pyzkaccess_native.client"):
+        dev.get_templates(42)
+        dev.get_users()
+    assert f"<200 bytes sha256:{hashlib.sha256(tpl).hexdigest()[:16]}>" in caplog.text
+    assert "read templatev10" in caplog.text and "'Password': '***'" in caplog.text
+    lines = [r.getMessage() for r in caplog.records if r.name == "pyzkaccess_native.client"
+             and not r.getMessage().startswith(("<<", ">>"))]
+    assert tpl.hex()[:40] not in "\n".join(lines) and "1234" not in "\n".join(lines)

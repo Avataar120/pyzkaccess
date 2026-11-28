@@ -1,0 +1,45 @@
+"""36-byte real-time log (C3 panels, issue #1): detected, remembered, can be forced."""
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.zkaccess_native.const import CONF_RTLOG_FORMAT, DOMAIN
+
+
+async def _setup(hass, emulator, options=None, ok=True):
+    e = MockConfigEntry(domain=DOMAIN, unique_id="EMU0000000001", title="Panel",
+                        data={CONF_HOST: "127.0.0.1", CONF_PORT: emulator.port, CONF_PASSWORD: ""},
+                        options=options or {})
+    e.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(e.entry_id) is ok
+    await hass.async_block_till_done()
+    return e
+
+
+async def test_36_byte_panel_detected_and_remembered(hass: HomeAssistant, emulator):
+    from custom_components.zkaccess_native.diagnostics import async_get_config_entry_diagnostics
+    emulator.state.rtlog_format = 36
+    entry = await _setup(hass, emulator)
+    coord = entry.runtime_data
+    assert coord.last_update_success
+    assert coord.client.detected_rtlog_format == 36 and coord.store.data["rtlog_format"] == 36
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["device"]["rtlog_format"] == {"forced": None, "detected": 36}
+
+    await coord.store.async_save_now()
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert flow["description_placeholders"]["detected"] == "36"
+    result = await hass.config_entries.options.async_configure(flow["flow_id"], {
+        "poll_interval": 1.0, "open_seconds": 5, "sync_clock": True, CONF_RTLOG_FORMAT: "36"})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert entry.runtime_data.client.rtlog_format == 36
+    # Remembered across the reload: no detection needed.
+    assert entry.runtime_data.client.detected_rtlog_format == 36
+
+
+async def test_wrong_forced_format_fails_poll(hass: HomeAssistant, emulator):
+    emulator.state.rtlog_format = 36
+    from homeassistant.config_entries import ConfigEntryState
+    entry = await _setup(hass, emulator, {CONF_RTLOG_FORMAT: "16"}, ok=False)
+    assert entry.state is ConfigEntryState.SETUP_RETRY

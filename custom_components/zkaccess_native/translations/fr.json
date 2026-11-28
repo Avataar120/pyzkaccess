@@ -78,7 +78,11 @@
         "data": {
           "poll_interval": "Intervalle d'interrogation du journal temps réel (s, 0,3 à 3)",
           "open_seconds": "Durée d'ouverture de la porte (s)",
-          "sync_clock": "Mettre l'appareil à l'heure à la connexion"
+          "sync_clock": "Mettre l'appareil à l'heure à la connexion",
+          "rtlog_format": "Format du journal temps réel"
+        },
+        "data_description": {
+          "rtlog_format": "Auto : détecté sur les premières réponses puis mémorisé (détecté : {detected}). Forcer 16 octets (MA500 et la plupart des lecteurs) ou 36 octets (centrales C3 au firmware récent) seulement si les événements ne sont pas décodés."
         }
       }
     }
@@ -327,6 +331,13 @@
     "device": {
       "options": {
         "manual": "Saisir l'adresse"
+      }
+    },
+    "rtlog_format": {
+      "options": {
+        "auto": "Auto (recommandé)",
+        "16": "16 octets (MA500, la plupart des lecteurs)",
+        "36": "36 octets (C3-100/200/400, firmware récent)"
       }
     }
   },

@@ -1,6 +1,7 @@
 """High-level client for ZKTeco PullSDK / ZKAccess devices (C3, inBio, MA500...)."""
 from __future__ import annotations
 
+import hashlib
 import logging
 import socket
 import threading
@@ -12,7 +13,8 @@ from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Seque
 from . import codec, protocol
 from .codec import Row, Table
 from .errors import DeviceError, ProtocolError, SafetyError, ZKConnectionError
-from .events import AccessEvent, DoorStatus, RTLogRecord, parse_rtlog
+from .events import (EXTENDED_RECORD_SIZE, RECORD_SIZE, AccessEvent, DoorStatus, RTLogRecord, parse_rtlog,
+                     rtlog_record_size)
 from .models import Authorization, Template, User
 from .protocol import Command, Reply
 
@@ -88,6 +90,31 @@ def _int_or_none(value: Optional[str]) -> Optional[int]:
         return None
 
 
+#: Fields never written to the logs in clear.
+_SECRET_FIELDS = frozenset({"Password"})
+
+
+def _log_value(name: str, value: Any) -> Any:
+    """Loggable form of a field: binary data (fingerprint templates) as size + short hash."""
+    if isinstance(value, (bytes, bytearray)):
+        return f"<{len(value)} bytes sha256:{hashlib.sha256(value).hexdigest()[:16]}>" if value else "<empty>"
+    if name in _SECRET_FIELDS and value not in (None, "", 0):
+        return "***"
+    return value
+
+
+def _log_rows(host: str, table: Table, data: bytes, rows: List[Row]) -> None:
+    """DEBUG trace of a table read: answer header (table, field list) and decoded rows.
+
+    Template bytes are never logged, only their length and a hash: enough to
+    compare two reads or two devices without leaking biometric data.
+    """
+    head = bytes(data[:2 + (data[1] if len(data) > 1 else 0)])
+    _LOG.debug("%s: read %s, %d bytes, %d rows, header %s", host, table.name, len(data), len(rows), head.hex())
+    for row in rows:
+        _LOG.debug("%s:   %s %s", host, table.name, {k: _log_value(k, v) for k, v in row.items()})
+
+
 class ZKAccess:
     """Synchronous client. One instance holds one TCP session.
 
@@ -107,7 +134,9 @@ class ZKAccess:
     """
 
     def __init__(self, host: str, port: int = protocol.DEFAULT_PORT, password: str = "",
-                 timeout: float = 5.0):
+                 timeout: float = 5.0, rtlog_format: Optional[int] = None):
+        if rtlog_format not in (None, RECORD_SIZE, EXTENDED_RECORD_SIZE):
+            raise ValueError(f"rtlog_format must be None, {RECORD_SIZE} or {EXTENDED_RECORD_SIZE}")
         self.host = host
         self.port = port
         self.password = password or ""
@@ -119,6 +148,12 @@ class ZKAccess:
         self._lock = threading.RLock()
         #: Command code of the last reply (``Reply.OK``, ``Reply.BUFFERED``...).
         self.last_reply: Optional[int] = None
+        #: RTLog record size forced by the caller (16 or 36), ``None`` to detect it.
+        self.rtlog_format = rtlog_format
+        #: RTLog record size seen on this device (``None`` until an unambiguous answer).
+        #: Set it to a previously detected value to skip the detection.
+        self.detected_rtlog_format: Optional[int] = None
+        self._last_rtlog: Optional[bytes] = None
 
     # ------------------------------------------------------------------ session
     def __enter__(self) -> "ZKAccess":
@@ -299,6 +334,7 @@ class ZKAccess:
         with self._lock:
             if self._tables is None or refresh:
                 text = self._exchange(Command.TABLE_CONFIG).decode("ascii", "replace")
+                _LOG.debug("%s: table layout: %s", self.host, text.replace("\r\n", " | ").replace("\n", " | "))
                 self._tables = codec.parse_table_config(text)
             return self._tables
 
@@ -320,7 +356,15 @@ class ZKAccess:
             data = self._exchange(Command.GET_DATA, codec.encode_query(table, fields, where))
             if self.last_reply == Reply.BUFFERED:
                 data = self._read_buffer(data)
-            return codec.decode_records(table, data)
+            try:
+                rows = codec.decode_records(table, data)
+            except ProtocolError:
+                _LOG.error("%s: cannot decode table %s (%d bytes), start of the answer: %s",
+                           self.host, name, len(data), bytes(data[:128]).hex())
+                raise
+            if _LOG.isEnabledFor(logging.DEBUG):
+                _log_rows(self.host, table, data, rows)
+            return rows
 
     def write_records(self, name: str, rows: Sequence[Mapping[str, Any]],
                       skip: Iterable[str] = ()) -> None:
@@ -360,8 +404,31 @@ class ZKAccess:
 
     # ----------------------------------------------------------------- real-time
     def poll(self) -> List[RTLogRecord]:
-        """Fetch the real-time log once: new access events plus a door status record."""
-        return parse_rtlog(self._exchange(Command.RTLOG_BINARY))
+        """Fetch the real-time log once: new access events plus a door status record.
+
+        The record format (16 or 36 bytes) is :attr:`rtlog_format` when set,
+        otherwise the one detected on this device (see :attr:`detected_rtlog_format`).
+        Raw answers are logged at DEBUG level each time they change.
+        """
+        data = bytes(self._exchange(Command.RTLOG_BINARY))
+        size = self.rtlog_format or self.detected_rtlog_format
+        if size is None or (not self.rtlog_format and len(data) % size):
+            size = rtlog_record_size(data)  # raises, with the payload, when neither fits
+            # Lengths multiple of 144 fit both formats: only remember an unambiguous answer.
+            if data and len(data) % (RECORD_SIZE * EXTENDED_RECORD_SIZE // 4):
+                if self.detected_rtlog_format != size:
+                    _LOG.info("%s: real-time log uses %d-byte records", self.host, size)
+                self.detected_rtlog_format = size
+        if data != self._last_rtlog and _LOG.isEnabledFor(logging.DEBUG):
+            _LOG.debug("%s: RTLog %d bytes, %d-byte records: %s", self.host, len(data), size,
+                       " ".join(data[i:i + size].hex() for i in range(0, len(data), size)))
+        self._last_rtlog = data
+        try:
+            return parse_rtlog(data, size)
+        except ValueError:
+            _LOG.error("%s: cannot decode the real-time log (%d bytes, %s-byte records "
+                       "expected): %s", self.host, len(data), size, data.hex())
+            raise
 
     def events(self, interval: float = 0.5, include_status: bool = False,
                reconnect: bool = True) -> Iterator[RTLogRecord]:

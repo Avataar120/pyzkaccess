@@ -13,6 +13,24 @@ Bytes     Access event                 Door / alarm status (code 255)
 11        in/out state
 12-15     time (ZK date format)        time (ZK date format)
 ========  ===========================  =============================
+
+Some controllers (C3-100/200/400 with a recent firmware, issue #1) answer
+36-byte records instead, where the UserID is an ASCII string:
+
+========  ===========================  =============================
+Bytes     Access event                 Door / alarm status (code 255)
+========  ===========================  =============================
+0-3       card number (LE)             alarm state, one byte per door
+4-27      UserID (ASCII, NUL padded)   door sensor states as the
+                                       decimal text of a LE uint32
+28        verification mode
+29        door / reader number
+30        event code                   255
+31        in/out state
+32-35     time (ZK date format)        time (ZK date format)
+========  ===========================  =============================
+
+:func:`parse_rtlog` detects the format by itself.
 """
 from __future__ import annotations
 
@@ -26,6 +44,9 @@ from typing import Dict, Hashable, List, Optional, Union
 from .codec import decode_datetime
 
 RECORD_SIZE = 16
+#: Record size of the extended format (UserID as a 24-byte string).
+EXTENDED_RECORD_SIZE = 36
+_TEXT_BYTES = frozenset(b"0123456789\x00")
 STATUS_EVENT = 255
 
 
@@ -198,25 +219,65 @@ class DoorStatus:
 RTLogRecord = Union[AccessEvent, DoorStatus]
 
 
-def parse_rtlog(data: bytes) -> List[RTLogRecord]:
-    """Decode the answer of the binary RTLog command."""
-    if len(data) % RECORD_SIZE:
-        raise ValueError(f"RTLog length {len(data)} is not a multiple of {RECORD_SIZE}")
+def _looks_extended(data: bytes) -> bool:
+    """``True`` when every 36-byte chunk carries a text UserID field."""
+    return all(set(data[i + 4:i + 28]) <= _TEXT_BYTES
+               for i in range(0, len(data), EXTENDED_RECORD_SIZE))
+
+
+def rtlog_record_size(data: bytes) -> int:
+    """Record size used by an RTLog answer (16 or 36 bytes)."""
+    fits16 = len(data) % RECORD_SIZE == 0
+    fits36 = len(data) % EXTENDED_RECORD_SIZE == 0
+    if fits16 and fits36:  # empty answer, or a multiple of 144: look at the content
+        return EXTENDED_RECORD_SIZE if data and _looks_extended(data) else RECORD_SIZE
+    if fits16:
+        return RECORD_SIZE
+    if fits36:
+        return EXTENDED_RECORD_SIZE
+    raise ValueError(f"RTLog length {len(data)} is a multiple of neither "
+                     f"{RECORD_SIZE} nor {EXTENDED_RECORD_SIZE}: {bytes(data).hex()}")
+
+
+def _text_int(raw: bytes) -> int:
+    text = raw.split(b"\x00", 1)[0].strip()
+    return int(text) if text.isdigit() else 0
+
+
+def parse_rtlog(data: bytes, record_size: Optional[int] = None) -> List[RTLogRecord]:
+    """Decode the answer of the binary RTLog command.
+
+    ``record_size`` (16 or 36) forces the record format; by default it is
+    detected from the answer (see :func:`rtlog_record_size`).
+    """
+    size = record_size or rtlog_record_size(data)
+    if size not in (RECORD_SIZE, EXTENDED_RECORD_SIZE):
+        raise ValueError(f"Unsupported RTLog record size {size}")
+    if len(data) % size:
+        raise ValueError(f"RTLog length {len(data)} is not a multiple of {size}")
+    tail = size - 8  # verify mode, door, event, in/out, then 4 bytes of time
     out: List[RTLogRecord] = []
-    for i in range(0, len(data), RECORD_SIZE):
-        rec = bytes(data[i:i + RECORD_SIZE])
-        when = decode_datetime(int.from_bytes(rec[12:16], "little"))
-        if rec[10] == STATUS_EVENT:
-            out.append(DoorStatus(rec[0:4], [_enum(DoorSensor, b & 0x0F) for b in rec[4:8]],
+    for i in range(0, len(data), size):
+        rec = bytes(data[i:i + size])
+        verify, door, event, in_out = rec[tail:tail + 4]
+        when = decode_datetime(int.from_bytes(rec[tail + 4:tail + 8], "little"))
+        if size == RECORD_SIZE:
+            field = rec[4:8]
+            user_id = int.from_bytes(field, "little")
+        else:
+            user_id = _text_int(rec[4:tail])
+            field = user_id.to_bytes(4, "little") if user_id < 1 << 32 else b"\x00" * 4
+        if event == STATUS_EVENT:
+            out.append(DoorStatus(rec[0:4], [_enum(DoorSensor, b & 0x0F) for b in field],
                                   when, rec))
         else:
             out.append(AccessEvent(
-                event=_enum(EventType, rec[10]),
-                user_id=int.from_bytes(rec[4:8], "little"),
+                event=_enum(EventType, event),
+                user_id=user_id,
                 card=int.from_bytes(rec[0:4], "little"),
-                door=rec[9],
-                verify_mode=_enum(VerifyMode, rec[8]),
-                in_out=_enum(InOutState, rec[11]),
+                door=door,
+                verify_mode=_enum(VerifyMode, verify),
+                in_out=_enum(InOutState, in_out),
                 time=when,
                 raw=rec,
             ))

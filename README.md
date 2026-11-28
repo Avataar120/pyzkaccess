@@ -65,7 +65,7 @@ manage *should* work.
 | Device | Status |
 |---|---|
 | **MA500** (fingerprint + RFID reader), firmware 6.64 | ✅ tested, used daily (fingerprints, cards, codes, phones, reboot) |
-| C3-100 / C3-200 / C3-400 (access control panels) | 🟡 expected to work (same protocol, cards and codes; C3 panels have no fingerprint); please report |
+| C3-100 / C3-200 / C3-400 (access control panels) | 🧪 being tested with a user on a C3-400 ([#1](https://github.com/Avataar120/pyzkaccess/issues/1)): connection and device info work; its 36-byte real-time log (decoded from the reported payload) is supported since 0.6.4. Card / code events and user management still to be confirmed (C3 panels have no fingerprint) |
 | inBio 160 / 260 / 460 (access control panels with fingerprint readers) | 🟡 expected to work; please report |
 | **Time attendance terminals and standalone units** using the "attendance" protocol (`pyzk`): MA300, SCR100, F18, F22, K40, iClock, uFace, SpeedFace... | ❌ not supported: different protocol |
 | Devices that only push their events to a server (ADMS / "push" protocol) | ❌ not supported |
@@ -218,6 +218,11 @@ Or poll yourself: `dev.poll()` returns the records received since the previous c
 `AccessEvent` has `event` (an `EventType`, or a plain `int` for unlisted codes), `user_id`,
 `card`, `door`, `verify_mode`, `in_out`, `time`, plus the helpers `granted`, `denied` and
 `label`.
+
+Two record formats exist: 16 bytes (MA500 and most readers) and 36 bytes (C3 panels with a
+recent firmware, where the UserID is sent as text). `poll()` detects the format on the first
+answers and keeps it in `dev.detected_rtlog_format`; pass `ZKAccess(..., rtlog_format=36)` to
+force it. `parse_rtlog(data)` decodes a captured answer.
 
 ### Doors and outputs
 
@@ -746,9 +751,36 @@ device-assigned slots, buffered transfers...), but the real device remains the r
 | no event received | check the polling loop is running; time zone / authorization of the user (event 23 = access denied). |
 | `discover()` finds nothing | broadcasts do not cross routers: use `scan()` with the device's range, or connect by IP. |
 | clock drifts | call `set_time()` daily (the integration does it on each connection). |
+| `RTLog length N is a multiple of neither 16 nor 36` | unknown real-time log format: please open an issue with the payload printed in the error. |
+| events not decoded although the device answers | in Home Assistant, check *Real-time log format* in the integration options (Auto by default; 36 bytes for recent C3 panels). |
 
 Run with `-vv` (CLI) or `logging.getLogger("pyzkaccess_native").setLevel("DEBUG")` to see
-every frame.
+every frame. At DEBUG level the library also logs each new real-time log answer split into
+records, the table layout, and every table read with its decoded rows. Fingerprint templates
+are never logged, only their size and a short hash (`<512 bytes sha256:...>`), and passwords
+are masked. The raw `<<` / `>>` frame lines are not filtered: remove them before sharing.
+
+### Collecting logs for an issue (Home Assistant)
+
+1. **Settings > Devices & services > ZKAccess Native > ⋮ > Enable debug logging.**
+2. Reproduce the problem: wait for the error, or present a card / finger / code at the reader.
+   One or two minutes are enough.
+3. On the same menu, **Disable debug logging**: Home Assistant then downloads the log file
+   (`home-assistant_zkaccess_native_....log`) to your computer.
+4. Also download **⋮ > Download diagnostics** (personal data is removed).
+5. Attach both files to the issue. The debug log contains the device IP address, user names
+   and card numbers and the raw frames: edit them out first if you prefer.
+
+Without the UI, add this to `configuration.yaml` and restart, then read **Settings > System >
+Logs > Show raw logs** (or the file `home-assistant.log` in the configuration folder):
+
+```yaml
+logger:
+  default: warning
+  logs:
+    pyzkaccess_native: debug
+    custom_components.zkaccess_native: debug
+```
 
 ## Contributing
 
