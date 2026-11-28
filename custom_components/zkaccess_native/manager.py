@@ -95,6 +95,7 @@ class AccessManager:
         self._door_count = door_count
         #: every operation that touches fingerprints or rewrites users goes through it
         self.journal = Journal(backup_dir / "journal.json")
+        self._odd_pins: list[str] = []
 
     @staticmethod
     def _created(state: State, user_id: int) -> None:
@@ -118,7 +119,13 @@ class AccessManager:
         dev = self.client
 
         def keep(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-            return [r for r in rows if r.get("Pin") not in IDENTIFY_PINS]
+            # A UserID that is not a plain number ("A12", "007": possible on C3 panels) cannot
+            # follow the person / category scheme: left out, reported once.
+            odd = sorted({str(r.get("Pin")) for r in rows if not isinstance(r.get("Pin"), int)})
+            if odd and odd != self._odd_pins:
+                self._odd_pins = odd
+                _LOGGER.warning("UserIDs that are not plain numbers are ignored: %s", ", ".join(odd))
+            return [r for r in rows if isinstance(r.get("Pin"), int) and r["Pin"] not in IDENTIFY_PINS]
         return {
             "users": keep(dev.read_table("user")),
             "templates": keep(dev.read_table("templatev10", fields=TEMPLATE_LIGHT)),
