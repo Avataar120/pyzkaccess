@@ -43,3 +43,42 @@ async def test_wrong_forced_format_fails_poll(hass: HomeAssistant, emulator):
     from homeassistant.config_entries import ConfigEntryState
     entry = await _setup(hass, emulator, {CONF_RTLOG_FORMAT: "16"}, ok=False)
     assert entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_c3_panel_text_user_ids(hass: HomeAssistant, socket_enabled, caplog):
+    """Issue #1, second report: the C3-400 declares Pin as a string (user, userauthorize...)."""
+    from pytest_homeassistant_custom_component.common import async_capture_events
+    from pyzkaccess_native.emulator import C3_TABLE_CONFIG, DeviceState, Emulator
+    from custom_components.zkaccess_native.const import EVENT_ACCESS
+    state = DeviceState(C3_TABLE_CONFIG, rtlog_format=36)
+    for n, card in ((2, 8000001), (3, 8000002)):
+        state.data["user"].append({"UID": n, "CardNo": card, "Pin": n, "Password": "", "Group": 0,
+                                   "StartTime": 0, "EndTime": 0, "Name": "", "SuperAuthorize": 0,
+                                   "Disable": 0})
+        state.data["userauthorize"].append({"Pin": n, "AuthorizeTimezoneId": 1, "AuthorizeDoorId": 15})
+    state.data["user"].append({"UID": 9, "CardNo": 0, "Pin": "A12", "Password": "", "Group": 0,
+                               "StartTime": 0, "EndTime": 0, "Name": "", "SuperAuthorize": 0, "Disable": 0})
+    with Emulator(state=state) as emu:
+        entry = await _setup(hass, emu)
+        coord = entry.runtime_data
+        assert coord.last_update_success
+        assert coord.client.detected_rtlog_format == 36
+        assert {u["user_id"] for u in coord.snapshot["unassigned"]} == {2, 3}
+        assert "not plain numbers are ignored: A12" in caplog.text
+
+        events = async_capture_events(hass, EVENT_ACCESS)
+        emu.state.push_event(0, user_id=2, card=8000001, verify=4)
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+        assert coord.last_update_success
+        assert events[-1].data["user_id"] == 2 and events[-1].data["granted"]
+
+        # Writes still work with the text Pin (sent as "20").
+        from homeassistant.helpers import device_registry as dr
+        device = dr.async_get(hass).async_get_device({(DOMAIN, "EMU0000000001")})
+        await hass.services.async_call(DOMAIN, "set_user", {"device_id": device.id, "user_id": 20,
+                                                            "name": "Bob"}, blocking=True)
+        await hass.services.async_call(DOMAIN, "grant", {"device_id": device.id, "user_id": 20}, blocking=True)
+        assert any(u["Pin"] == 20 and u["Name"] == "Bob" and u["Disable"] == 0 for u in emu.state.data["user"])
+        assert any(a["Pin"] == 20 for a in emu.state.data["userauthorize"])
+        await hass.config_entries.async_unload(entry.entry_id)

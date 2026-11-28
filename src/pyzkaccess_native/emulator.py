@@ -21,7 +21,7 @@ from . import codec, protocol
 from .codec import Row, Table
 from .protocol import Command, Reply
 
-#: Table layout of a single-door fingerprint reader (same as a C3 panel).
+#: Table layout of a single-door fingerprint reader (MA500).
 DEFAULT_TABLE_CONFIG = "\n".join([
     "user=1,UID=i1,CardNo=i2,Pin=i3,Password=s4,Group=i5,StartTime=i6,EndTime=i7,Name=s8,"
     "Privilege=i9,SuperAuthorize=i10",
@@ -37,6 +37,23 @@ DEFAULT_TABLE_CONFIG = "\n".join([
     "inoutfun=8,Index=i1,EventType=i2,InAddr=i3,OutType=i4,OutAddr=i5,OutTime=i6,Reserved=i7",
     "template=9,Size=i1,Pin=i2,FingerID=i3,Valid=i4,Template=s5",
     "templatev10=10,Size=i1,UID=i2,Pin=i3,FingerID=i4,Valid=i5,Template=B6,Resverd=i7,EndTag=i8",
+])
+
+#: Table layout of a C3-400 panel (issue #1): ``Pin`` is a string, ``Disable`` replaces
+#: ``Privilege``, and the panel answers 36-byte real-time log records.
+C3_TABLE_CONFIG = "\n".join([
+    "user=1,UID=i1,CardNo=i2,Pin=s3,Password=s4,Group=i5,StartTime=i6,EndTime=i7,Name=s8,"
+    "SuperAuthorize=i9,Disable=i10",
+    "userauthorize=2,Pin=s1,AuthorizeTimezoneId=i2,AuthorizeDoorId=i3",
+    "holiday=3,Holiday=i1,HolidayType=i2,Loop=i3",
+    "timezone=4,TimezoneId=i1," + ",".join(
+        f"{d}Time{n}=i{2 + i * 3 + n - 1}" for i, d in enumerate(
+            ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Hol1", "Hol2", "Hol3"])
+        for n in (1, 2, 3)),
+    "transaction=5,Pin=s1,Verified=i2,DoorID=i3,EventType=i4,InOutState=i5,Time_second=i6,Index=i7,"
+    "Cardno=L8,Sitecode=i9",
+    "firstcard=6,Pin=s1,DoorID=i2,TimezoneID=i3",
+    "templatev10=10,Size=i1,UID=i2,Pin=s3,FingerID=i4,Valid=i5,Template=B6,Resverd=i7,EndTag=i8",
 ])
 
 #: Key fields used to decide whether a write updates an existing record.
@@ -96,7 +113,8 @@ class DeviceState:
             f = table.by_index(data[pos])
             length = data[pos + 1]
             raw = data[pos + 2:pos + 2 + length]
-            out[f.name] = int.from_bytes(raw, "little") if f.type == "i" else raw.decode()
+            out[f.name] = (int.from_bytes(raw, "little") if f.type == "i"
+                           else codec.text_value(f.name, raw.decode()))
             pos += 2 + length
         return out
 
@@ -287,9 +305,12 @@ def main() -> None:
     parser.add_argument("--password", default="")
     parser.add_argument("--rtlog-format", type=int, choices=(16, 36), default=16,
                         help="real-time log record size (36 = C3 panels with a recent firmware)")
+    parser.add_argument("--c3", action="store_true",
+                        help="emulate a C3-400 panel: text UserIDs and 36-byte real-time log")
     args = parser.parse_args()
-    server = Emulator(args.host, args.port,
-                      DeviceState(password=args.password, rtlog_format=args.rtlog_format))
+    state = (DeviceState(C3_TABLE_CONFIG, password=args.password, rtlog_format=36) if args.c3
+             else DeviceState(password=args.password, rtlog_format=args.rtlog_format))
+    server = Emulator(args.host, args.port, state)
     print(f"Emulated device listening on {args.host}:{server.port} (Ctrl+C to stop)")
     try:
         server.serve_forever()

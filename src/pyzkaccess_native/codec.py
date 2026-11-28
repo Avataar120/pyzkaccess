@@ -23,6 +23,18 @@ Row = Dict[str, Any]
 #: intact so a value read from the device can be written back unchanged.
 TEXT_ENCODING = "utf-8"
 TEXT_ERRORS = "surrogateescape"
+#: Text fields holding a UserID. Some firmware (C3 panels, issue #1) declare ``Pin`` as a
+#: string (``Pin=s3``) where others use an integer (``Pin=i3``): a decimal value is decoded
+#: as an ``int`` either way, so callers always see the same type. Values that would not
+#: survive the round trip (``"007"``, ``"A12"``) stay strings.
+NUMERIC_TEXT_FIELDS = frozenset({"Pin"})
+
+
+def text_value(name: str, text: str) -> Any:
+    """Decoded value of a text field (see :data:`NUMERIC_TEXT_FIELDS`)."""
+    if name in NUMERIC_TEXT_FIELDS and text.isdigit() and text.isascii() and str(int(text)) == text:
+        return int(text)
+    return text
 
 
 @dataclass(frozen=True)
@@ -138,7 +150,7 @@ def decode_records(table: Table, data: bytes) -> List[Row]:
                 if f.type == "i":
                     row[f.name] = int.from_bytes(raw, "little")
                 else:
-                    row[f.name] = raw.decode(TEXT_ENCODING, TEXT_ERRORS)
+                    row[f.name] = text_value(f.name, raw.decode(TEXT_ENCODING, TEXT_ERRORS))
             pos += length
             if pos > end:
                 raise ProtocolError(f"truncated record in table {table.name!r}")

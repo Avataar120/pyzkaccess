@@ -298,3 +298,29 @@ def test_table_reads_logged_without_template_bytes(dev, caplog):
     lines = [r.getMessage() for r in caplog.records if r.name == "pyzkaccess_native.client"
              and not r.getMessage().startswith(("<<", ">>"))]
     assert tpl.hex()[:40] not in "\n".join(lines) and "1234" not in "\n".join(lines)
+
+
+def test_c3_text_pin_round_trip():
+    """C3 panels declare Pin as a string: the library still hands out ints."""
+    from pyzkaccess_native import Authorization, ZKAccess
+    from pyzkaccess_native.emulator import C3_TABLE_CONFIG
+    with Emulator(state=DeviceState(C3_TABLE_CONFIG, rtlog_format=36)) as emu, \
+            ZKAccess("127.0.0.1", emu.port) as dev:
+        assert dev.table("user").field("Pin").type == "s"
+        dev.save_user(User(user_id=120, name="Alice", card_no=123456))
+        dev.grant(120)
+        dev.save_template(Template(user_id=120, template=b"T" * 64))
+        [user] = dev.get_users()
+        assert user.user_id == 120 and isinstance(user.user_id, int) and user.card_no == 123456
+        assert dev.get_users(120)[0].name == "Alice"           # where {"Pin": 120} sent as text
+        assert [t.user_id for t in dev.get_templates(120)] == [120]
+        assert dev.get_authorizations(120)[0].user_id == 120
+        dev.delete_user(120)
+        assert dev.get_users() == [] and dev.get_templates() == []
+
+
+def test_text_pin_kept_when_not_a_plain_number():
+    from pyzkaccess_native import codec
+    assert codec.text_value("Pin", "120") == 120
+    assert codec.text_value("Pin", "007") == "007" and codec.text_value("Pin", "A12") == "A12"
+    assert codec.text_value("Name", "120") == "120"

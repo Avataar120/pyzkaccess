@@ -65,7 +65,7 @@ manage *should* work.
 | Device | Status |
 |---|---|
 | **MA500** (fingerprint + RFID reader), firmware 6.64 | ✅ tested, used daily (fingerprints, cards, codes, phones, reboot) |
-| C3-100 / C3-200 / C3-400 (access control panels) | 🧪 being tested with a user on a C3-400 ([#1](https://github.com/Avataar120/pyzkaccess/issues/1)): connection and device info work; its 36-byte real-time log (decoded from the reported payload) is supported since 0.6.4. Card / code events and user management still to be confirmed (C3 panels have no fingerprint) |
+| C3-100 / C3-200 / C3-400 (access control panels) | 🧪 being tested with a user on a C3-400 ([#1](https://github.com/Avataar120/pyzkaccess/issues/1)): connection, device info and the 36-byte real-time log work (0.6.4); its text UserIDs are supported since 0.6.5. Card / code events and user management still to be confirmed (C3 panels have no fingerprint) |
 | inBio 160 / 260 / 460 (access control panels with fingerprint readers) | 🟡 expected to work; please report |
 | **Time attendance terminals and standalone units** using the "attendance" protocol (`pyzk`): MA300, SCR100, F18, F22, K40, iClock, uFace, SpeedFace... | ❌ not supported: different protocol |
 | Devices that only push their events to a server (ADMS / "push" protocol) | ❌ not supported |
@@ -721,7 +721,7 @@ against each of them, but you should know them:
 An emulator speaking the same protocol is included:
 
 ```bash
-python -m pyzkaccess_native.emulator --port 4370 &
+python -m pyzkaccess_native.emulator --port 4370 &     # add --c3 to emulate a C3-400 panel
 zkaccess --host 127.0.0.1 user-set 1 --name Test
 zkaccess --host 127.0.0.1 users
 ```

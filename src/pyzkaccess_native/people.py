@@ -39,7 +39,10 @@ class CategoryScheme:
 
     def split(self, user_id: int) -> Optional[Tuple[int, int]]:
         """``(person, category)``, or ``None`` when ``user_id`` does not follow the scheme."""
-        person, category = divmod(int(user_id), 10)
+        try:
+            person, category = divmod(int(user_id), 10)
+        except (TypeError, ValueError):  # a text UserID such as "A12" (C3 panels)
+            return None
         if 1 <= person <= self.max_person:
             return person, category
         return None
