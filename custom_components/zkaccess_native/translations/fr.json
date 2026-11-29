@@ -373,6 +373,9 @@
     },
     "device_rebooting": {
       "message": "Le lecteur redémarre : réessayez dans {seconds} s."
+    },
+    "unknown_door": {
+      "message": "La porte {door} n'existe pas : cet appareil a {doors} porte(s)."
     }
   },
   "issues": {

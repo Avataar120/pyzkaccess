@@ -480,3 +480,49 @@ async def test_identify_exchanges_are_few(hass: HomeAssistant, emulator, setup):
         assert sorted((t.finger_id, t.template[:1]) for t in dev.get_templates(120)) == [
             (0, b"A"), (1, b"B"), (2, b"C"), (3, b"D")]
         assert [u.user_id for u in dev.get_users() if u.user_id >= 9990] == []
+
+
+async def test_four_door_panel(hass: HomeAssistant, emulator, hass_ws_client):
+    """Issue #1: a C3-400 has 4 doors; the panel only reached door 1."""
+    from homeassistant.exceptions import ServiceValidationError
+    from homeassistant.helpers import device_registry as dr
+    emulator.state.params.update({"LockCount": "4", "ReaderCount": "4", "Door4Drivertime": "7"})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="EMU0000000001", title="C3",
+                            data={CONF_HOST: "127.0.0.1", CONF_PORT: emulator.port, CONF_PASSWORD: ""})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ws = await hass_ws_client(hass)
+
+    async def send(type_, **kw):
+        send.n += 1
+        await ws.send_json({"id": send.n, "type": f"{DOMAIN}/{type_}", "entry_id": entry.entry_id, **kw})
+        return await ws.receive_json()
+    send.n = 0
+
+    state = (await send("state"))["result"]
+    assert state["device"]["doors"] == 4 and [d["door"] for d in state["door_status"]] == [1, 2, 3, 4]
+    assert (await send("door/get", door=4))["result"]["settings"]["relay_seconds"] == 7
+    assert (await send("door/set", door=4, settings={"relay_seconds": 9}))["success"]
+    assert emulator.state.params["Door4Drivertime"] == "9" and emulator.state.params["Door1Drivertime"] == "5"
+    assert (await send("door/control", door=3, action="open", seconds=2))["success"]
+    assert emulator.state.controls[-1][1] == 3
+    for msg in (await send("door/get", door=5), await send("door/set", door=0, settings={}),
+                await send("door/control", door=5, action="open")):
+        assert not msg["success"] and "does not exist" in msg["error"]["message"]
+    assert (await send("door/control", door=1, action="cancel_alarm"))["success"]
+    device = dr.async_get(hass).async_get_device({(DOMAIN, "EMU0000000001")})
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "open_door", {"device_id": device.id, "door": 5}, blocking=True)
+    assert len(hass.states.async_entity_ids("button")) >= 4
+
+    # Linkage event (code 6) after an unknown card on door 4: card field = linkage ID 1.
+    events = async_capture_events(hass, EVENT_ACCESS)
+    emulator.state.push_event(27, card=13997583, door=4, verify=4)
+    emulator.state.push_event(6, card=1, door=4, verify=27, in_out=2)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert [(e.data["event"], e.data["door"]) for e in events][-2:] == [(27, 4), (6, 4)]
+    history = entry.runtime_data.store.data["history"]
+    assert history[-2]["card"] == 13997583 and history[-1]["card"] is None
+    await hass.config_entries.async_unload(entry.entry_id)

@@ -12,7 +12,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_time_change
@@ -21,7 +21,7 @@ from homeassistant.util import dt as dt_util
 from datetime import datetime
 from pyzkaccess_native import (AccessEvent, DeviceError, DeviceInfo, DoorStatus, RepeatDetector, ZKAccess,
                                ZKConnectionError, ZKError)
-from pyzkaccess_native.events import DENIED_EVENTS, GRANTED_EVENTS
+from pyzkaccess_native.events import DENIED_EVENTS, GRANTED_EVENTS, EventType
 
 from .const import (CONF_POLL_INTERVAL, CONF_RTLOG_FORMAT, CONF_SYNC_CLOCK, DEFAULT_SECOND_WINDOW, DEFAULT_SYNC_CLOCK, DOMAIN,
                     ENROLL_TIMEOUT_SECONDS, EVENT_ACCESS, IDENTIFY_PINS, PANEL_URL, RESULT_ACTION,
@@ -57,7 +57,7 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
         self.info: Optional[DeviceInfo] = None
         backup_dir = Path(hass.config.path(DOMAIN, "backups", entry.unique_id or entry.entry_id))
         self.manager = AccessManager(self.client, store, backup_dir,
-                                     lambda: (self.info.lock_count if self.info else None) or 1)
+                                     lambda: self.door_count)
         self.snapshot: Optional[dict[str, Any]] = None
         self._raw_hash: Optional[str] = None
         self._user_index: dict[int, dict[str, Any]] = {}
@@ -423,9 +423,17 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
             result = RESULT_DENIED  # second presentation / toggle led to a category switched off
         return self._event(result=result, code=code, event_name=ev.label, user_id=ev.user_id, who=who,
                            digit=digit, cat=cat, gesture=gesture, toggled=toggled,
-                           method=self._method(ev), card=ev.card or None, door=ev.door,
+                           method=self._method(ev), card=self._card(ev), door=ev.door,
                            verify_mode=int(ev.verify_mode),
                            when=ev.time.isoformat() if ev.time else None)
+
+    @staticmethod
+    def _card(ev: AccessEvent) -> Optional[int]:
+        """Card number of the event. In a linkage event (code 6, C3 panels) the card field
+        holds the linkage ID and the verify mode the triggering event: no card there."""
+        if int(ev.event) == EventType.LINKAGE_EVENT_TRIGGERED:
+            return None
+        return ev.card or None
 
     def _method(self, ev: AccessEvent) -> str:
         """How the person was identified. A refusal for lack of rights (event 23) comes with
@@ -519,6 +527,19 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="device_rebooting",
                                      translation_placeholders={"seconds": str(int(remaining) + 1)})
         await asyncio.sleep(remaining)
+
+    @property
+    def door_count(self) -> int:
+        """Number of doors (lock relays) of the device: 1 until its info is read."""
+        return (self.info.lock_count if self.info else None) or 1
+
+    def check_door(self, door: int) -> int:
+        """``door`` if the device has it, otherwise a validation error (C3-200/400: 2 or 4 doors)."""
+        if not 1 <= door <= self.door_count:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unknown_door",
+                                         translation_placeholders={"door": str(door),
+                                                                   "doors": str(self.door_count)})
+        return door
 
     async def async_run(self, func: Callable[..., T], *args: Any, refresh: bool = True,
                         background: bool = False) -> T:

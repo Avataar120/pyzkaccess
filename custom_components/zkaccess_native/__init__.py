@@ -109,7 +109,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         elif service == "revoke":
             await coord.async_run(dev.revoke, d["user_id"])
         elif service == "open_door":
-            await coord.async_run(dev.open_door, d["door"], d["seconds"], refresh=False)
+            await coord.async_run(dev.open_door, coord.check_door(d["door"]), d["seconds"], refresh=False)
         elif service == "restart":
             await coord.async_restart_device("service")
         elif service == "sync_clock":

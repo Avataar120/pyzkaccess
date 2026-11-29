@@ -80,6 +80,16 @@ async def _guard(connection, msg, coro) -> None:
     _reply(connection, msg, result)
 
 
+def _door_ok(connection, msg, coord) -> bool:
+    """False (error sent) when the device has no door ``msg["door"]``."""
+    try:
+        coord.check_door(msg["door"])
+    except HomeAssistantError as ex:
+        connection.send_error(msg["id"], "failed", str(ex))
+        return False
+    return True
+
+
 # --------------------------------------------------------------------- reading
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/devices"})
 @callback
@@ -399,7 +409,7 @@ async def ws_door_get(hass, connection, msg) -> None:
     coord = _coordinator(hass, msg["entry_id"])
 
     async def run():
-        settings = await coord.async_run(coord.manager.door_get, msg["door"], refresh=False)
+        settings = await coord.async_run(coord.manager.door_get, coord.check_door(msg["door"]), refresh=False)
         now = await coord.async_run(coord.client.get_time, refresh=False)
         return {"settings": settings, "device_time": now.isoformat() if now else None}
     await _guard(connection, msg, run())
@@ -411,6 +421,8 @@ async def ws_door_get(hass, connection, msg) -> None:
 @websocket_api.async_response
 async def ws_door_set(hass, connection, msg) -> None:
     coord = _coordinator(hass, msg["entry_id"])
+    if not _door_ok(connection, msg, coord):
+        return
     await _guard(connection, msg, coord.async_run(coord.manager.door_set, msg["door"], msg["settings"],
                                                  refresh=False))
 
@@ -423,6 +435,8 @@ async def ws_door_set(hass, connection, msg) -> None:
 @websocket_api.async_response
 async def ws_door_control(hass, connection, msg) -> None:
     coord = _coordinator(hass, msg["entry_id"])
+    if msg["action"] != "cancel_alarm" and not _door_ok(connection, msg, coord):
+        return
     await _guard(connection, msg, coord.async_run(coord.manager.door_control, msg["door"], msg["action"],
                                                  msg["seconds"], refresh=False))
 

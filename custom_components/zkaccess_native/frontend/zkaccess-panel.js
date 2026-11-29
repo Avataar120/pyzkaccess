@@ -373,7 +373,7 @@ class ZkAccessPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._s = { view: "people", devices: [], entryId: null, state: null, history: [], filter: "all",
-      personFilter: "", search: "", person: null, finger: null, modal: null, door: null, backups: [], loading: true };
+      personFilter: "", search: "", person: null, finger: null, modal: null, door: null, doorNo: 1, backups: [], loading: true };
     this._unsub = null;
   }
 
@@ -637,12 +637,13 @@ class ZkAccessPanel extends HTMLElement {
         break;
       }
       case "filter": s.filter = d.f; break;
-      case "door-ctl": await this.call("door/control", { door: Number(d.door || 1), action: d.a, seconds: Number(this.val("open-for") || 5) }, this.t("saved")); return;
+      case "door-pick": s.doorNo = Number(d.door) || 1; s.door = null; this.render(); await this.loadDoor(); return;
+      case "door-ctl": await this.call("door/control", { door: Number(d.door || this._s.doorNo || 1), action: d.a, seconds: Number(this.val("open-for") || 5) }, this.t("saved")); return;
       case "door-save": {
         const v = {}; for (const k of ["relay_seconds", "sensor_type", "alarm_delay", "verify_mode", "free_passage_timezone"]) {
           const x = this.val("ds-" + k); if (x !== "") v[k] = Number(x); }
         v.close_and_lock = this.shadowRoot.getElementById("ds-close_and_lock").checked ? 1 : 0;
-        await this.call("door/set", { door: 1, settings: v }, this.t("saved")); await this.loadDoor(); return;
+        await this.call("door/set", { door: this._s.doorNo || 1, settings: v }, this.t("saved")); await this.loadDoor(); return;
       }
       case "clock-sync": await this.call("clock/sync", {}, this.t("saved")); await this.loadDoor(); return;
       case "cats-save": await this.saveCategories(); return;
@@ -712,7 +713,9 @@ class ZkAccessPanel extends HTMLElement {
   }
 
   async loadDoor() {
-    try { this._s.door = await this.ws("door/get", { door: 1 }); } catch (e) { this._s.door = null; }
+    const doors = this._s.state?.device?.doors || 1;
+    if (!(this._s.doorNo >= 1 && this._s.doorNo <= doors)) this._s.doorNo = 1;
+    try { this._s.door = await this.ws("door/get", { door: this._s.doorNo }); } catch (e) { this._s.door = null; }
     this.render();
   }
 
@@ -1218,11 +1221,14 @@ class ZkAccessPanel extends HTMLElement {
 
   renderDoor() {
     const st = this._s.state, door = this._s.door, ds = door?.settings || {};
-    const status = st?.door_status?.[0];
+    const n = this._s.doorNo || 1, doors = st?.device?.doors || 1;
+    const status = st?.door_status?.find((x) => x.door === n);
+    const picker = doors > 1 ? `<div class="row" role="group" aria-label="${this.t("doors")}" style="margin-bottom:16px">${Array.from({ length: doors }, (_, i) => i + 1).map((i) =>
+      `<button class="chip ${i === n ? "on" : ""}" data-act="door-pick" data-door="${i}" aria-pressed="${i === n}">${this.t("door_lbl")} ${i}</button>`).join("")}</div>` : "";
     const sensor = !status || status.open == null ? this.t("not_wired") : this.t(status.open ? "open_state" : "closed_state");
     const num = (k, label) => `<label class="field">${label}<input id="ds-${k}" type="number" min="0" max="255" value="${ds[k] ?? ""}"></label>`;
-    return `<main><div class="cols"><div class="grow">
-      <section class="card"><h2>${this.t("door_n", { n: 1 })}</h2>
+    return `<main>${picker}<div class="cols"><div class="grow">
+      <section class="card"><h2>${this.t("door_n", { n })}</h2>
         <div class="row" style="margin-bottom:16px"><div class="stat"><span class="muted">${this.t("door_sensor")}</span><b>${sensor}</b></div>
           <div class="stat"><span class="muted">${this.t("alarm")}</span><b>${status?.alarm ? this.t("alarm_on") : this.t("alarm_none")}</b></div></div>
         <div class="row"><label class="field">${this.t("open_for")}<select id="open-for">${[3, 5, 10, 30].map((n) => `<option value="${n}" ${n === 5 ? "selected" : ""}>${n} s</option>`).join("")}</select></label>

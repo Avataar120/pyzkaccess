@@ -373,6 +373,9 @@
     },
     "device_rebooting": {
       "message": "The reader is rebooting: try again in {seconds} s."
+    },
+    "unknown_door": {
+      "message": "Door {door} does not exist: this device has {doors} door(s)."
     }
   },
   "issues": {

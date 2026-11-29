@@ -34,7 +34,7 @@
     "pyzkaccess_native"
   ],
   "requirements": [
-    "pyzkaccess-native==0.6.6"
+    "pyzkaccess-native==0.6.7"
   ],
-  "version": "0.6.6"
+  "version": "0.6.7"
 }
