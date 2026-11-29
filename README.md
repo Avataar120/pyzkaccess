@@ -65,7 +65,7 @@ manage *should* work.
 | Device | Status |
 |---|---|
 | **MA500** (fingerprint + RFID reader), firmware 6.64 | ✅ tested, used daily (fingerprints, cards, codes, phones, reboot) |
-| C3-100 / C3-200 / C3-400 (access control panels) | ✅ reported working by a user on a C3-400, firmware AC Ver 5.4.3.2001 ([#1](https://github.com/Avataar120/pyzkaccess/issues/1)): connection without session, 36-byte real-time log (0.6.4), text UserIDs (0.6.5), users and cards created from the panel, known and unknown card events; the 4 doors are reachable from the panel since 0.6.7. Keypad codes not tested yet (C3 panels have no fingerprint reader). |
+| C3-100 / C3-200 / C3-400 (access control panels) | ✅ works (confirmed by a user on a C3-400, [#1](https://github.com/Avataar120/pyzkaccess/issues/1)). Keypad codes not tested yet. |
 | inBio 160 / 260 / 460 (access control panels with fingerprint readers) | 🟡 expected to work; please report |
 | **Time attendance terminals and standalone units** using the "attendance" protocol (`pyzk`): MA300, SCR100, F18, F22, K40, iClock, uFace, SpeedFace... | ❌ not supported: different protocol |
 | Devices that only push their events to a server (ADMS / "push" protocol) | ❌ not supported |
