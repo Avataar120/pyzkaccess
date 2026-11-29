@@ -324,3 +324,37 @@ def test_text_pin_kept_when_not_a_plain_number():
     assert codec.text_value("Pin", "120") == 120
     assert codec.text_value("Pin", "007") == "007" and codec.text_value("Pin", "A12") == "A12"
     assert codec.text_value("Name", "120") == "120"
+
+
+@pytest.mark.parametrize("rtlog_format", [16, 36])
+def test_debug_logs_never_show_cards_or_passwords(emu, caplog, rtlog_format):
+    """Issue #1: a pasted DEBUG log showed card numbers (decoded rows and raw frames)
+    and the communication password (connect frame)."""
+    import logging
+    from pyzkaccess_native import ZKAccess
+    emu.state.password = emu.state.params["ComPwd"] = "32682370"
+    emu.state.rtlog_format = rtlog_format
+    card, other = 8083260, 13998762
+    with caplog.at_level(logging.DEBUG, logger="pyzkaccess_native"):
+        with ZKAccess("127.0.0.1", emu.port, password="32682370") as dev:
+            dev.save_user(User(user_id=2, card_no=card, password="9876"))
+            dev.get_users()
+            dev.get_params(["ComPwd", "LockCount"])
+            emu.state.push_event(EventType.UNREGISTERED_CARD, card=other)
+            emu.state.push_event(EventType.NORMAL_PUNCH_OPEN, user_id=2, card=card)
+            recs = dev.poll()
+    assert [r.card for r in recs[:2]] == [other, card]
+    text = caplog.text
+    for secret in (str(card), str(other), card.to_bytes(4, "little").hex(),
+                   other.to_bytes(4, "little").hex(), "32682370", b"32682370".hex(), "9876", b"9876".hex()):
+        assert secret not in text, secret
+    assert "****3260" in text and "[card ****8762]" in text and "bytes hidden" in text
+
+
+def test_redact_helpers():
+    from pyzkaccess_native import redact
+    assert redact.mask_card(8083260) == "****3260" and redact.mask_card(0) == "0"
+    assert redact.log_value("Cardno", "13998762") == "****8762"
+    assert redact.log_value("Password", "") == "" and redact.log_value("Password", "1") == "***"
+    assert redact.params_text("ComPwd=1234,LockCount=4") == "ComPwd=***,LockCount=4"
+    assert redact.params_text("~ComKey=5,IPAddress=1.2.3.4") == "~ComKey=***,IPAddress=1.2.3.4"

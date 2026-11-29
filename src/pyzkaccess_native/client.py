@@ -1,7 +1,6 @@
 """High-level client for ZKTeco PullSDK / ZKAccess devices (C3, inBio, MA500...)."""
 from __future__ import annotations
 
-import hashlib
 import logging
 import socket
 import threading
@@ -10,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
-from . import codec, protocol
+from . import codec, protocol, redact
 from .codec import Row, Table
 from .errors import DeviceError, ProtocolError, SafetyError, ZKConnectionError
 from .events import (EXTENDED_RECORD_SIZE, RECORD_SIZE, AccessEvent, DoorStatus, RTLogRecord, parse_rtlog,
@@ -90,29 +89,16 @@ def _int_or_none(value: Optional[str]) -> Optional[int]:
         return None
 
 
-#: Fields never written to the logs in clear.
-_SECRET_FIELDS = frozenset({"Password"})
-
-
-def _log_value(name: str, value: Any) -> Any:
-    """Loggable form of a field: binary data (fingerprint templates) as size + short hash."""
-    if isinstance(value, (bytes, bytearray)):
-        return f"<{len(value)} bytes sha256:{hashlib.sha256(value).hexdigest()[:16]}>" if value else "<empty>"
-    if name in _SECRET_FIELDS and value not in (None, "", 0):
-        return "***"
-    return value
-
-
 def _log_rows(host: str, table: Table, data: bytes, rows: List[Row]) -> None:
     """DEBUG trace of a table read: answer header (table, field list) and decoded rows.
 
-    Template bytes are never logged, only their length and a hash: enough to
-    compare two reads or two devices without leaking biometric data.
+    Sensitive values are masked (see :mod:`.redact`): card numbers keep their
+    last 4 digits, passwords are hidden, templates are logged as size + hash.
     """
     head = bytes(data[:2 + (data[1] if len(data) > 1 else 0)])
     _LOG.debug("%s: read %s, %d bytes, %d rows, header %s", host, table.name, len(data), len(rows), head.hex())
     for row in rows:
-        _LOG.debug("%s:   %s %s", host, table.name, {k: _log_value(k, v) for k, v in row.items()})
+        _LOG.debug("%s:   %s %s", host, table.name, {k: redact.log_value(k, v) for k, v in row.items()})
 
 
 class ZKAccess:
@@ -250,7 +236,8 @@ class ZKAccess:
             frame = protocol.build_frame(
                 command, data, self._session,
                 self._next_request_nr() if self._session is not None else None)
-            _LOG.debug(">> %s", frame.hex())
+            if _LOG.isEnabledFor(logging.DEBUG):
+                _LOG.debug(">> %s", redact.frame_hex(frame, command, self._session is not None, True))
             try:
                 self._sock.sendall(frame)
                 header = self._recv_exact(5)
@@ -259,7 +246,8 @@ class ZKAccess:
             except (OSError, ZKConnectionError) as ex:
                 self.close()
                 raise ZKConnectionError(f"communication with {self.host} failed: {ex}") from ex
-            _LOG.debug("<< %s", raw.hex() if len(raw) < 256 else raw[:256].hex() + "...")
+            if _LOG.isEnabledFor(logging.DEBUG):
+                _LOG.debug("<< %s", redact.frame_hex(raw, command, self._session is not None, False))
             payload = protocol.parse_frame(raw).data
             self.last_reply = reply
             if strip_session and self._session is not None and len(payload) >= 4:
@@ -359,8 +347,9 @@ class ZKAccess:
             try:
                 rows = codec.decode_records(table, data)
             except ProtocolError:
-                _LOG.error("%s: cannot decode table %s (%d bytes), start of the answer: %s",
-                           self.host, name, len(data), bytes(data[:128]).hex())
+                # Only the header (table, field list): the records may hold card numbers.
+                _LOG.error("%s: cannot decode table %s (%d bytes), answer header: %s",
+                           self.host, name, len(data), bytes(data[:2 + (data[1] if len(data) > 1 else 0)]).hex())
                 raise
             if _LOG.isEnabledFor(logging.DEBUG):
                 _log_rows(self.host, table, data, rows)
@@ -421,13 +410,13 @@ class ZKAccess:
                 self.detected_rtlog_format = size
         if data != self._last_rtlog and _LOG.isEnabledFor(logging.DEBUG):
             _LOG.debug("%s: RTLog %d bytes, %d-byte records: %s", self.host, len(data), size,
-                       " ".join(data[i:i + size].hex() for i in range(0, len(data), size)))
+                       redact.rtlog_hex(data, size))
         self._last_rtlog = data
         try:
             return parse_rtlog(data, size)
         except ValueError:
             _LOG.error("%s: cannot decode the real-time log (%d bytes, %s-byte records "
-                       "expected): %s", self.host, len(data), size, data.hex())
+                       "expected): %s", self.host, len(data), size, redact.rtlog_hex(data, size))
             raise
 
     def events(self, interval: float = 0.5, include_status: bool = False,

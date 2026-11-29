@@ -756,9 +756,14 @@ device-assigned slots, buffered transfers...), but the real device remains the r
 
 Run with `-vv` (CLI) or `logging.getLogger("pyzkaccess_native").setLevel("DEBUG")` to see
 every frame. At DEBUG level the library also logs each new real-time log answer split into
-records, the table layout, and every table read with its decoded rows. Fingerprint templates
-are never logged, only their size and a short hash (`<512 bytes sha256:...>`), and passwords
-are masked. The raw `<<` / `>>` frame lines are not filtered: remove them before sharing.
+records, the table layout, and every table read with its decoded rows. Sensitive data is
+masked everywhere, raw `<<` / `>>` frame lines included, so that a debug log can be shared:
+
+- card numbers keep only their last 4 digits (`****3260`, `[card ****3260]` in the real-time log);
+- passwords and the device communication password are replaced by `***` or hidden;
+- fingerprint templates appear only as their size and a short hash (`<512 bytes sha256:...>`);
+- frames that carry records (table reads and writes, real-time log) show their length only
+  (`<32 bytes hidden>`): their content is logged decoded and masked on the lines around them.
 
 ### Collecting logs for an issue (Home Assistant)
 
@@ -768,8 +773,9 @@ are masked. The raw `<<` / `>>` frame lines are not filtered: remove them before
 3. On the same menu, **Disable debug logging**: Home Assistant then downloads the log file
    (`home-assistant_zkaccess_native_....log`) to your computer.
 4. Also download **⋮ > Download diagnostics** (personal data is removed).
-5. Attach both files to the issue. The debug log contains the device IP address, user names
-   and card numbers and the raw frames: edit them out first if you prefer.
+5. Attach both files to the issue. Card numbers, passwords and templates are masked in the
+   debug log (since 0.6.6); it still shows the device IP address and user names: edit them
+   out first if you prefer.
 
 Without the UI, add this to `configuration.yaml` and restart, then read **Settings > System >
 Logs > Show raw logs** (or the file `home-assistant.log` in the configuration folder):
