@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.7 - 2026-11-29
+
+- **Panels with several doors** (C3-200/400, #1): the *Door* tab of the panel only showed door 1.
+  It now has a door selector (Door 1 … Door N, from the device's `LockCount`): state, remote
+  opening and door settings apply to the selected door. A door the device does not have is
+  refused (WebSocket API and `open_door` action) with a clear message.
+- **Linkage events** (code 6, C3 panels): their card field holds the linkage ID, not a card
+  number; the integration no longer records it as a card.
+- README: the C3-400 is now listed as reported working (#1).
+
 ## 0.6.6 - 2026-11-29
 
 - **Logs no longer expose card numbers or passwords** (#1): a debug log attached to an issue
