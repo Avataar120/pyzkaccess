@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.6 - 2026-11-29
+
+- **Logs no longer expose card numbers or passwords** (#1): a debug log attached to an issue
+  showed the card numbers of every user (decoded `user` rows and raw frames) and the device
+  communication password (connect frame). At every log level:
+  - card numbers (`CardNo`, `Cardno`, real-time log) keep only their last 4 digits (`****3260`);
+  - passwords, `ComPwd` and similar parameters are replaced by `***`;
+  - the raw `<<` / `>>` frames keep their header, session bytes and CRC, but the data of
+    connect requests, table reads/writes/deletes, buffered answers and real-time log answers
+    is replaced by its length (the decoded content is logged, masked, on its own lines);
+  - a table that cannot be decoded logs its header (field list) instead of its first 128 bytes.
+  New module `pyzkaccess_native.redact` with the helpers.
+
 ## 0.6.5 - 2026-11-28
 
 - **C3 panels** (#1, second report): their tables declare the UserID as a string (`Pin=s3` in
