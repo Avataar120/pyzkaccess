@@ -8,6 +8,8 @@ venv/
 .pytest_cache/
 .coverage
 htmlcov/
+# vendor documents are copyrighted: keep them local, never commit
+*.pdf
 # never commit real device data
 *.backup.json
 backup_*.json
