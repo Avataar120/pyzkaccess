@@ -271,9 +271,24 @@ Five hex bytes: `AA` action, `BB` door (`00` = all), then parameters, `EE` opera
   `majorver`/`minorver`). The 2021 document lists fingerprint versions 9.0, 10.3 and 12.0.
 - The device announces what it supports in `~ZKFPVersion` and `MultiBioVersion` at
   registration.
-- The **F34 Lite ships with ZKFingerprint V13.0; V10.0 is an ordering option.** The MA500
-  (PullSDK) uses `templatev10`. Templates can only be copied between two terminals that
-  use the same algorithm: a V13 terminal means enrolling every finger again.
+- The **F34 Lite defaults to ZKFinger VX13.0 and can be switched to VX10.0 on the
+  terminal** (*System > Fingerprint > Fingerprint Algorithm*, user manual §9.3). The
+  MA500 (PullSDK) uses `templatev10`. Templates can only be copied between two terminals
+  that use the same algorithm: set the F34 Lite to VX10.0 **before enrolling anyone** to
+  reuse existing templates. Whether a template captured on another sensor model matches
+  reliably still has to be checked **[assumed]**.
+- **No conversion between algorithms.** A template is a set of features computed by one
+  algorithm, not an image; the terminal keeps no finger images. Moving from VX10.0 to
+  VX13.0 later means enrolling every finger again (it could be driven from the server
+  with `ENROLL_BIO`, one person at a time). The manual does not say whether existing
+  templates are deleted or kept inactive when the setting changes **[assumed]**: back up
+  all templates before switching.
+- **VX10.0 vs VX13.0.** The F34 Lite datasheet gives identical figures for both
+  (FAR ≤ 0.0001 %, FRR ≤ 0.01 %, under 0.5 s, 3,000 templates). VX13.0 is the default on
+  recent terminals and may cope better with difficult fingers, but no figure supports it.
+  VX10.0 keeps templates compatible with older terminals such as the MA500 and with the
+  existing `templatev10` code. Recommendation: stay on VX10.0; try VX13.0 only if some
+  fingers are poorly recognised in daily use.
 
 ## 8. Appendices
 
@@ -340,7 +355,10 @@ internal errors.
 
 - Exact token concatenation and whether the F34 Lite rejects a server announcing 3.0.1.
 - F34 Lite `PushVersion`, `~ZKFPVersion` and `MultiBioVersion` values.
-- Whether a V13 terminal still accepts or uploads `templatev10` at all.
+- Whether the VX10.0 setting is present on shipped firmware, and whether MA500
+  templates copied to it are recognised.
+- What happens to stored templates when the algorithm is switched VX10.0 → VX13.0 and
+  back.
 - Whether `verifytype` is a plain code or the newer bit string on this firmware.
 - Behaviour of `RequestDelay` below 5 s (load on the terminal).
 - Whether the standalone TCP 4370 port and PUSH can run at the same time.
