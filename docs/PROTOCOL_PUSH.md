@@ -44,6 +44,24 @@ otherwise.
   *System > Device Type Settings* switches it to **A&C PUSH** (access control) or
   **T&A PUSH** (time attendance, no door logic). Use **A&C PUSH**.
 - **Changing the device type wipes all data on the terminal** and restarts it.
+- Set the fingerprint algorithm (§7) at the same time, before enrolling anyone.
+
+### Pointing the terminal at the server (first set-up)
+
+- On the terminal: *M/OK > COMM. > Cloud Server Settings* (user manual §8.5). The menu
+  only exists once the device type is PUSH.
+- Or on the terminal's web page (`https://<terminal IP>`, *Cloud Service Setup*,
+  manual §18.6.3; default account `admin` / `admin@123`, to be changed).
+- Fields: *Enable Domain Name* (off: IP address; on: `http://` host name), *Server
+  Address*, *Server Port*, optional proxy. The vendor's own on-premise set-up (ZKBio
+  CVAccess, manual §21.1) uses a **local IP address and port**: "cloud" is only the menu
+  name. For a home server, give a LAN IP address (reserve it in DHCP), not a domain name,
+  so the device stays on plain HTTP.
+- An icon appears in the top-right corner of the standby screen once the server answers.
+- This first set-up cannot be done remotely: the device only polls a server it already
+  knows. The web page probably uses HTTP calls that could be scripted, but they are not
+  documented **[assumed]**. Afterwards the address can be changed with `SET OPTIONS`
+  (§6.5).
 - In PUSH mode, *COMM. > PC Connection* can also open the standalone TCP port 4370
   (*System > Security > Standalone Communication*, protected by a Comm Key). That port
   speaks ZKTeco's standalone SDK protocol, not the C3 protocol described in
@@ -261,8 +279,22 @@ Five hex bytes: `AA` action, `BB` door (`00` = all), then parameters, `EE` opera
 
 ### 6.5 Options
 
-- `SET OPTIONS key=value,…` / `GET OPTIONS key,…` (device parameters, e.g. network,
-  date/time).
+`SET OPTIONS key=value,…` / `GET OPTIONS key,…`: parameters are comma-separated
+(no trailing comma). Useful keys:
+
+| Key(s) | Effect |
+|---|---|
+| `WebServerIP`, `WebServerPort` | server address and port the terminal connects to |
+| `IPAddress`, `GATEIPAddress`, `NetMask` | terminal network settings |
+| `DateTime` | clock, in seconds in the packed ZK format (Appendix 5 of the vendor document); some devices then call `GET /iclock/rtdata?type=time`, to be answered with `DateTime=…,ServerTZ=+0100` |
+| `ComPwd` | communication password |
+| `Door1Drivertime`, `Door1SensorType`, `Door1Detectortime`, `Door1VerifyType`, … | door parameters (lock time, sensor type 0 none / 1 normally open / 2 normally closed, sensor delay, verification mode) |
+
+Example: `C:399:SET OPTIONS WebServerIP=192.168.1.10,WebServerPort=8123`.
+
+Changing `WebServerIP` / `WebServerPort` or the network settings can cut the terminal
+off: it then never polls again and must be fixed at the keypad. Check that the new
+address answers before sending the command.
 
 ## 7. Fingerprint algorithms (migration warning)
 
