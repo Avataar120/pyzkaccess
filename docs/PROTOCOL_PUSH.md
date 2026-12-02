@@ -41,8 +41,13 @@ otherwise.
 ### Switching a terminal to A&C PUSH (F34 Lite)
 
 - Out of the box the F34 Lite speaks ZKTeco's cloud protocol "BEST" (ZKBio Zlink).
-  *System > Device Type Settings* switches it to **A&C PUSH** (access control) or
+  *System > Device Type Settings* on the keypad, or *Device Type Settings* on the
+  terminal's web page (manual §18.8.3), switches it to **A&C PUSH** (access control) or
   **T&A PUSH** (time attendance, no door logic). Use **A&C PUSH**.
+- The whole first set-up can therefore be done from a browser: find the terminal's IP,
+  switch the device type, wait for the restart, then set the server address (below).
+  It always takes two steps: the server address menu only exists in PUSH mode, and the
+  switch restarts the terminal.
 - **Changing the device type wipes all data on the terminal** and restarts it.
 - Set the fingerprint algorithm (§7) at the same time, before enrolling anyone.
 
@@ -391,6 +396,13 @@ internal errors.
   templates copied to it are recognised.
 - What happens to stored templates when the algorithm is switched VX10.0 → VX13.0 and
   back.
+- Remote first set-up, needed for a discovery + configuration wizard:
+  - the HTTP calls behind the web page's *Device Type Settings* and *Cloud Service
+    Setup* (undocumented, may change between firmware versions);
+  - whether the terminal answers the UDP 65535 discovery already used for C3 panels, and
+    whether that channel can set anything. The vendor's own software (ZKBio CVAccess,
+    manual §21) has the server address typed on the terminal first and only then
+    searches for it.
 - Whether `verifytype` is a plain code or the newer bit string on this firmware.
 - Behaviour of `RequestDelay` below 5 s (load on the terminal).
 - Whether the standalone TCP 4370 port and PUSH can run at the same time.
