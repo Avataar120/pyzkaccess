@@ -13,16 +13,28 @@ no ZKAccess.**
 [![Marketplace](https://img.shields.io/badge/Marketplace-default-41BDF5)](#install)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-ZKTeco panels and readers that are managed by **ZKAccess** (C3-100/200/400, inBio,
-MA500...) speak a binary TCP protocol. The only official way to use it is the PullSDK
-(`plcommpro.dll`), a 32-bit Windows DLL. This project reimplements that protocol from
-scratch, from captures of the DLL's own traffic, so you can:
+ZKTeco access-control devices speak one of two binary protocols, and both are normally
+locked behind a 32-bit Windows DLL. **This project reimplements both, from scratch, in
+pure Python — so you no longer need Windows, the SDK or ZKAccess at all:**
+
+- the **PullSDK / ZKAccess protocol** (`plcommpro.dll`), used by panels and readers such
+  as the C3-100/200/400, inBio and MA500: Home Assistant (or your code) connects *to* the
+  device over TCP 4370 and polls it;
+- the **A&C PUSH protocol** (ZKTeco's newer "Security PUSH" / ADMS push), used by modern
+  terminals such as the **F34 Lite**: the device connects *to you* and streams its events
+  live — perfect behind NAT, no inbound port on the reader.
+
+**One and the same API covers both.** Switch a device from PullSDK to PUSH and your code,
+the CLI and the Home Assistant integration keep working unchanged. With either protocol you
+can:
 
 - read and manage **users, RFID cards, keypad codes and fingerprint templates**;
 - grant and revoke **door access**;
 - receive **access events in real time** (who opened which door, refused attempts...);
 - **open doors**, drive auxiliary outputs, set the clock, read and write parameters;
-- **back up and restore** a whole device, fingerprint templates included, byte for byte;
+- **back up and restore** a whole device, fingerprint templates included, byte for byte —
+  and even **copy users and fingerprints from one reader to another**, including from a
+  PullSDK reader (MA500) to a PUSH terminal (F34 Lite);
 
 from Linux, macOS, Windows, a Raspberry Pi or a container, with no dependency at all.
 
@@ -31,10 +43,11 @@ It comes with:
 | | |
 |---|---|
 | 🐍 **Python library** | `pip install pyzkaccess-native` |
+| 🔌 **Two protocols, one API** | **PullSDK** (poll the device) *and* **A&C PUSH** (device streams to you) |
 | 💻 **Command line tool** | `zkaccess --host 192.168.1.201 users` |
 | 🏠 **Home Assistant integration** | installable from the Home Assistant Marketplace, with a management page in the sidebar, see [below](#home-assistant-integration) |
-| 🧪 **Device emulator** | test your code without hardware |
-| 📖 **Protocol documentation** | [docs/PROTOCOL.md](docs/PROTOCOL.md) |
+| 🧪 **Device emulators** | PullSDK *and* PUSH terminal simulators — test your code without hardware |
+| 📖 **Protocol documentation** | [docs/PROTOCOL.md](docs/PROTOCOL.md) (PullSDK) · [docs/PROTOCOL_PUSH.md](docs/PROTOCOL_PUSH.md) (A&C PUSH) |
 
 > [!NOTE]
 > Not to be confused with [`pyzkaccess`](https://github.com/bdragon300/pyzkaccess), a
@@ -57,27 +70,54 @@ It comes with:
 
 ## Supported devices
 
-This library and integration speak the **PullSDK / ZKAccess protocol** of ZKTeco
-*access control* devices: the one the ZKAccess 3.5 software uses (TCP port 4370, tables
-`user`, `templatev10`, `userauthorize`, real-time log). Any device that ZKAccess 3.5 can
-manage *should* work.
+**If it does access control for ZKTeco, there is a good chance this library drives it —
+no Windows, no SDK, no cloud.** Two protocol families are covered, and the same API,
+CLI and Home Assistant integration work across both:
+
+### 🟦 PullSDK / ZKAccess devices (TCP 4370, you poll the device)
+
+The protocol the ZKAccess 3.5 software uses (tables `user`, `templatev10`, `userauthorize`,
+real-time log). Panels and readers managed by ZKAccess should work.
 
 | Device | Status |
 |---|---|
-| **MA500** (fingerprint + RFID reader), firmware 6.64 | ✅ tested, used daily (fingerprints, cards, codes, phones, reboot) |
-| C3-100 / C3-200 / C3-400 (access control panels) | ✅ works (confirmed by a user on a C3-400, [#1](https://github.com/Avataar120/pyzkaccess/issues/1)). Keypad codes not tested yet. |
-| inBio 160 / 260 / 460 (access control panels with fingerprint readers) | 🟡 expected to work; please report |
-| **Time attendance terminals and standalone units** using the "attendance" protocol (`pyzk`): MA300, SCR100, F18, F22, K40, iClock, uFace, SpeedFace... | ❌ not supported: different protocol |
-| Devices that only push their events to a server (ADMS / "push" protocol) | ❌ not supported |
+| **MA500** (fingerprint + RFID reader), firmware 6.64 | ✅ **tested, used daily** — fingerprints, cards, codes, phones, reboot |
+| **C3-100 / C3-200 / C3-400** (1/2/4-door access panels) | ✅ **works** — confirmed by a user on a C3-400, multi-door ([#1](https://github.com/Avataar120/pyzkaccess/issues/1)) |
+| **inBio 160 / 260 / 460** (fingerprint access panels) | 🟡 expected to work; reports welcome |
+| Other ZKAccess-managed readers and panels | 🟡 very likely — try `zkaccess info` and tell us |
 
-**How to tell?** If the device is managed by **ZKAccess 3.5** (access control software), it
-uses this protocol. If it is managed by **ZKTime / ZKBio Time / Attendance Management**
-(time attendance software), it uses the other one. A quick check from any computer:
+### 🟩 A&C PUSH terminals (device connects to you, streams events live)
+
+ZKTeco's newer **Security PUSH / ADMS push** protocol, spoken by modern standalone
+terminals. The terminal is set to point at Home Assistant and pushes everything to it —
+**no inbound port on the reader, works great behind NAT.** The integration can even
+switch a device into PUSH mode and copy an MA500's users and fingerprints onto it.
+
+| Device | Status |
+|---|---|
+| **F34 Lite** (face / fingerprint / card terminal) | ✅ **tested, used daily** — users, cards, keypad codes, fingerprints, live events, door control, backup/restore |
+| **F-series PUSH terminals** (F18/F22-class, SpeedFace, ProFace and similar in A&C PUSH mode) | 🟡 expected to work; reports welcome |
+| Any terminal offering **"A&C PUSH" / "Security PUSH"** in its menu | 🟡 very likely — point it at the server and tell us |
+
+> [!TIP]
+> Many recent terminals can run **either** protocol depending on a menu setting. The
+> integration detects both, and the F34 Lite can be flipped from its web page to A&C PUSH
+> in one step.
+
+**Not sure which one you have?** A quick check from any computer:
 `pip install pyzkaccess-native` then `zkaccess --host <device IP> info`. An answer with a
-serial number means it speaks this protocol.
+serial number means it speaks PullSDK. For a PUSH terminal, set its *Cloud/ADMS server* to
+your machine and watch it connect.
+
+### ❌ Not this one
+
+| Device | Why |
+|---|---|
+| Pure **time-attendance** units on the legacy "attendance" protocol (`pyzk`): MA300, SCR100, K40, standalone iClock/uFace in attendance mode... | different protocol — use [`pyzk`](https://github.com/fananimi/pyzk) |
 
 If you try another model, please open an issue with the output of `zkaccess info` and
-`zkaccess tables`: it helps a lot.
+`zkaccess tables` (or your PUSH terminal's first requests): it helps a lot, and most
+devices that get reported end up working.
 
 ## Installation
 
@@ -373,11 +413,17 @@ in that folder).
 **Then:**
 
 1. **Settings → Devices & services → Add integration → ZKAccess Native**. The integration
-   searches for devices: UDP broadcast on Home Assistant's network, and TCP port 4370 on
-   its subnet plus any range you add (e.g. `192.168.5.0/24` for a device on another subnet
-   or VLAN). Pick the device (or enter its address), then the communication password if any.
-   A ZKTeco device that gets its address by DHCP on Home Assistant's network is also offered
-   by itself (*Discovered*), and its new address is picked up when it changes.
+   searches for **both kinds of device**: UDP broadcast and TCP port 4370 for PullSDK
+   readers (C3, inBio, MA500...), plus PUSH terminals by their web page, on Home Assistant's
+   subnet and any range you add (e.g. `192.168.5.0/24` for another subnet or VLAN). Pick the
+   device (or enter its address), then the communication password if any. A ZKTeco device
+   that gets its address by DHCP on Home Assistant's network is also offered by itself
+   (*Discovered*), and its new address is picked up when it changes.
+   - For a **PUSH terminal** (e.g. **F34 Lite**), the wizard logs in to its web page (the
+     password is **not** stored), switches it to **A&C PUSH** after warning you that this
+     erases the terminal, writes Home Assistant's address as its server, and waits for its
+     first contact — then you can **copy the users and fingerprints of another reader** (even
+     an MA500) straight onto it.
 2. Open **Access control** in the sidebar.
 
 The device's address, port or password changed? **Settings → Devices & services → ZKAccess
