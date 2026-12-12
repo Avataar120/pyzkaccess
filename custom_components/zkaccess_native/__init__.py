@@ -1,11 +1,13 @@
 """ZKAccess Native: ZKTeco PullSDK / ZKAccess devices in Home Assistant, without any DLL."""
 from __future__ import annotations
 
+import uuid
+
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_DEVICE_ID, Platform
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
@@ -18,8 +20,11 @@ from . import websocket
 
 #: Actions that create, change or list the device users: administrators only.
 ADMIN_SERVICES = ("set_user", "delete_user", "grant", "revoke", "list_users")
-from .const import DOMAIN
+from .const import CONF_COPY_FROM, CONF_PROTOCOL, CONF_PUSH_PORT, DEFAULT_PUSH_PORT, DOMAIN, PROTOCOL_PUSH
 from .coordinator import ZKCoordinator
+from .copy_people import async_copy_people
+from .repairs import note_setup_done, note_setup_waiting
+from .push_server import push_servers
 from .panel import async_register_panel, async_unregister_panel
 from .store import AccessStore
 
@@ -134,22 +139,45 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ZKConfigEntry) -> bool:
     store = AccessStore(hass, entry.entry_id)
     await store.async_load()
-    coordinator = ZKCoordinator(hass, entry, store)
+    server = None
+    if entry.data.get(CONF_PROTOCOL) == PROTOCOL_PUSH:
+        # The terminal connects to us: the PUSH server must listen before the first refresh.
+        port = entry.data.get(CONF_PUSH_PORT, DEFAULT_PUSH_PORT)
+        # One holder name per load: on a reload the release of the previous load may run
+        # after this one took the server, it must not stop it.
+        holder = f"{entry.entry_id}-{uuid.uuid4().hex[:8]}"
+        server = await push_servers(hass).async_acquire(port, holder)
+        entry.async_on_unload(lambda: push_servers(hass).async_release(port, holder))
+    coordinator = ZKCoordinator(hass, entry, store, push_server=server)
+    if server is not None:
+        entry.async_on_unload(coordinator.client.detach)
     # Known once from disk here; kept in memory afterwards (checked on every poll).
     await hass.async_add_executor_job(coordinator.manager.journal.refresh_state)
-    await coordinator.async_config_entry_first_refresh()
+    try:
+        await coordinator.async_config_entry_first_refresh()
+    except ConfigEntryNotReady:
+        if server is not None:
+            note_setup_waiting(hass, entry)     # the terminal does not call: repair issue later
+        raise
+    if server is not None:
+        note_setup_done(hass, entry)
     entry.runtime_data = coordinator
     await coordinator.async_setup_schedules()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     integration = await async_get_integration(hass, DOMAIN)
     await async_register_panel(hass, str(integration.version), store.data.get("panel_title"))
     entry.async_on_unload(entry.add_update_listener(_reload))
+    if entry.data.get(CONF_COPY_FROM):
+        # people of another reader chosen at the end of the set-up
+        entry.async_create_background_task(hass, async_copy_people(hass, entry), "zkaccess_native copy people")
     return True
 
 
 async def _reload(hass: HomeAssistant, entry: ZKConfigEntry) -> None:
-    # A new poll interval is applied live; other option changes need a reload.
-    if entry.runtime_data.apply_options(dict(entry.options)):
+    # A new poll interval is applied live; other option changes, and any change of the
+    # entry data (reconfiguration), need a reload.
+    coord = entry.runtime_data
+    if dict(entry.data) == coord.entry_data and coord.apply_options(dict(entry.options)):
         return
     await hass.config_entries.async_reload(entry.entry_id)
 

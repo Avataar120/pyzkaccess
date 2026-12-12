@@ -58,7 +58,7 @@ const I18N = {
     new_person_title: "New person", number_auto: "Number (empty = next free)",
     assign_title: "Assign UserID {u}", existing_person: "Existing person", new_number: "New person number",
     filter_all: "All", filter_open: "Openings", filter_actions: "Actions", filter_denied: "Denied",
-    everyone: "Everyone", live: "Live", assign_card: "Assign card…",
+    everyone: "Everyone", all_readers: "All readers", reader: "Reader", live: "Live", assign_card: "Assign card…",
     res_granted: "Opened", res_action: "Action", res_denied: "Denied", res_other: "Device",
     method_fingerprint: "fingerprint", method_card: "card", method_code: "keypad code", method_remote: "remote", method_other: "other",
     second_presentation: "second presentation", unknown_card: "Unknown card", unknown_user: "UserID {u}",
@@ -176,7 +176,7 @@ const I18N = {
     new_person_title: "Nouvelle personne", number_auto: "Numéro (vide = premier libre)",
     assign_title: "Rattacher le UserID {u}", existing_person: "Personne existante", new_number: "Nouveau numéro de personne",
     filter_all: "Tout", filter_open: "Ouvertures", filter_actions: "Actions", filter_denied: "Refus",
-    everyone: "Tout le monde", live: "En direct", assign_card: "Attribuer la carte…",
+    everyone: "Tout le monde", all_readers: "Tous les lecteurs", reader: "Lecteur", live: "En direct", assign_card: "Attribuer la carte…",
     res_granted: "Ouvert", res_action: "Action", res_denied: "Refusé", res_other: "Lecteur",
     method_fingerprint: "empreinte", method_card: "carte", method_code: "code clavier", method_remote: "à distance", method_other: "autre",
     second_presentation: "second passage", unknown_card: "Carte inconnue", unknown_user: "UserID {u}",
@@ -373,7 +373,7 @@ class ZkAccessPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._s = { view: "people", devices: [], entryId: null, state: null, history: [], filter: "all",
-      personFilter: "", search: "", person: null, finger: null, modal: null, door: null, doorNo: 1, backups: [], loading: true };
+      personFilter: "", readerFilter: "all", search: "", person: null, finger: null, modal: null, door: null, doorNo: 1, backups: [], loading: true };
     this._unsub = null;
   }
 
@@ -448,6 +448,10 @@ class ZkAccessPanel extends HTMLElement {
   color(d) { return PALETTE[Number(d) % PALETTE.length]; }
   plain() { return this._s.state?.numbering === "plain"; }
   persons() { return this._s.state?.snapshot?.persons || []; }
+  /** An access event of the reader shown (events without entry_id: older answers, one reader). */
+  mine(h) { return !h.entry_id || h.entry_id === this._s.entryId; }
+  /** Name shown for an access: the reader's name first when several readers are set up. */
+  who(h, name) { return h.reader && this._s.devices.length > 1 ? `${h.reader} · ${name}` : name; }
   findPerson(num) { return this.persons().find((p) => p.num === num); }
   fingerName(i) {
     const name = this.t("finger_full", { finger: this.t("finger_" + FINGER_KEYS[i]).toLowerCase(), side: this.t(i < 5 ? "left" : "right") });
@@ -468,7 +472,8 @@ class ZkAccessPanel extends HTMLElement {
     if (this._unsub) { this._unsub.then((u) => u()).catch(() => {}); this._unsub = null; }
     try {
       this._s.state = await this.ws("state");
-      this._s.history = await this.ws("history", { limit: 300 });
+      // Every reader's history: the Activity tab shows one reader or all of them.
+      this._s.history = await this.ws("history", { limit: 500, entry_id: "all" });
     } catch (e) { this.toast(`${this.t("error")}: ${e.message || e}`, true); }
     this._s.loading = false;
     this._subscribe();
@@ -477,7 +482,7 @@ class ZkAccessPanel extends HTMLElement {
 
   _subscribe() {
     this._unsub = this._hass.connection.subscribeMessage((msg) => this._onPush(msg),
-      { type: `${DOMAIN}/subscribe`, entry_id: this._s.entryId });
+      { type: `${DOMAIN}/subscribe`, entry_id: "all" });
   }
 
   async _onPush(msg) {
@@ -485,11 +490,12 @@ class ZkAccessPanel extends HTMLElement {
       this._s.history.unshift(msg.event);
       this._s.history.length = Math.min(this._s.history.length, 500);
       const m = this._s.modal;
-      if (m && m.kind === "card" && !m.card && msg.event.card && !msg.event.person) {
+      if (m && m.kind === "card" && !m.card && msg.event.card && !msg.event.person && this.mine(msg.event)) {
         m.card = msg.event.card; m.cardInput = String(msg.event.card);
       }
       this.render();
     } else if (msg.kind === "changed") {
+      if (msg.entry_id && msg.entry_id !== this._s.entryId) return;   // another reader
       if (msg.enroll && this._s.modal?.kind === "enroll") {
         this._s.modal.step = msg.enroll.state === "done" ? "done" : "timeout";
       }
@@ -630,7 +636,7 @@ class ZkAccessPanel extends HTMLElement {
       }
       case "reload": {
         this.busy(1);
-        try { s.state = await this.ws("state", { refresh: true }); s.history = await this.ws("history", { limit: 300 }); }
+        try { s.state = await this.ws("state", { refresh: true }); s.history = await this.ws("history", { limit: 500, entry_id: "all" }); }
         catch (e) { this.toast(`${this.t("error")}: ${e.message || e}`, true); }
         finally { this.busy(-1); }
         if (s.view === "settings") { this.loadDoor(); this.loadBackups(); this.loadResponse(); }
@@ -940,6 +946,8 @@ class ZkAccessPanel extends HTMLElement {
     if (search) search.addEventListener("input", () => { this._s.search = search.value; this.render(); });
     const pf = root.getElementById("person-filter");
     if (pf) pf.addEventListener("change", () => { this._s.personFilter = pf.value; this.render(); });
+    const rf = root.getElementById("reader-filter");
+    if (rf) rf.addEventListener("change", () => { this._s.readerFilter = rf.value; this.render(); });
     const file = root.getElementById("import-file");
     file.addEventListener("change", () => { if (file.files[0]) this.importFile(file.files[0]).catch(() => {}); });
     const slot = root.getElementById("menu-slot");
@@ -985,7 +993,7 @@ class ZkAccessPanel extends HTMLElement {
   }
 
   lastOf(num) {
-    const e = this._s.history.find((h) => h.person === num && (h.result === "granted" || h.result === "action"));
+    const e = this._s.history.find((h) => this.mine(h) && h.person === num && (h.result === "granted" || h.result === "action"));
     return e ? `${this.fmtTime(e.time)} · ${esc(e.category || this.t("method_" + e.method))}` : this.t("never");
   }
 
@@ -1153,7 +1161,7 @@ class ZkAccessPanel extends HTMLElement {
         <td>${cats[String(d)]?.relay ? this.t("relay_yes") : this.t("relay_no")}</td>
         <td><label class="chk"><input type="checkbox" data-act="toggle-cat" data-p="${p.num}" data-d="${d}" ${off.has(d) ? "" : "checked"} ${p.enabled ? "" : "disabled"}></label></td></tr>`; }).join("")}</tbody></table></section>`;
     const people = Object.keys(this._hass.states).filter((e) => e.startsWith("person.")).sort();
-    const recent = this._s.history.filter((h) => h.person === p.num).slice(0, 8);
+    const recent = this._s.history.filter((h) => this.mine(h) && h.person === p.num).slice(0, 8);
     return `<main>
       <div class="row"><a href="#" data-act="back" style="color:var(--zk-accent);text-decoration:none">${this.t("back")}</a>
         <span class="avatar" style="background:${this.color(p.num)};width:46px;height:46px;font-size:19px">${esc((p.name || "?")[0].toUpperCase())}</span>
@@ -1193,8 +1201,12 @@ class ZkAccessPanel extends HTMLElement {
   renderActivity() {
     const s = this._s;
     const f = s.filter;
-    const items = s.history.filter((h) => (f === "all" || (f === "open" && h.result === "granted") || (f === "actions" && h.result === "action")
-      || (f === "denied" && h.result === "denied")) && (!s.personFilter || String(h.person) === s.personFilter));
+    const multi = s.devices.length > 1;
+    const ofReader = s.history.filter((h) => !multi || s.readerFilter === "all" || h.entry_id === s.readerFilter);
+    // The person filter goes by name: the same person has a number of her own on each reader.
+    const names = [...new Set([...this.persons().map((p) => p.name), ...ofReader.map((h) => h.person_name)].filter(Boolean))].sort();
+    const items = ofReader.filter((h) => (f === "all" || (f === "open" && h.result === "granted") || (f === "actions" && h.result === "action")
+      || (f === "denied" && h.result === "denied")) && (!s.personFilter || h.person_name === s.personFilter));
     const style = { granted: ["#e7f6ee", "#067647", "✓"], action: ["#e8eefc", "#1e40af", "★"], denied: ["#fdecea", "#b42318", "✕"], other: ["#f1f4f7", "#52606d", "↗"] };
     const rows = items.slice(0, 300).map((h) => {
       const [bg, fg, icon] = style[h.result] || style.other;
@@ -1203,18 +1215,21 @@ class ZkAccessPanel extends HTMLElement {
       const parts = [h.category, this.t("method_" + h.method), h.phone, h.card && !h.person ? `#${h.card}` : null,
         h.gesture === "double" ? this.t("second_presentation") : null,
         (h.result === "denied" || h.result === "other") && h.event_name !== who ? h.event_name : null].filter(Boolean);
-      const canAssign = h.card && !h.person && h.result === "denied";
+      const canAssign = h.card && !h.person && h.result === "denied" && this.mine(h);
       return `<div class="ev"><span class="muted" style="width:120px;font-size:13px">${this.fmtTime(h.time)}</span>
         <span class="dot" style="background:${bg};color:${fg}">${icon}</span>
-        <div style="flex:1"><div style="font-weight:500">${esc(who)}</div><div class="muted">${esc(parts.join(" · "))}</div></div>
+        <div style="flex:1"><div style="font-weight:500">${esc(this.who(h, who))}</div><div class="muted">${esc(parts.join(" · "))}</div></div>
         <span class="pill" style="background:${bg};color:${fg}">${esc(h.result === "action" ? (h.category || this.t("res_action")) : this.t("res_" + h.result))}</span>
         ${canAssign ? `<button class="btn" data-act="learn-card" data-card="${h.card}">${this.t("assign_card")}</button>` : ""}</div>`;
     }).join("");
     const chips = ["all", "open", "actions", "denied"].map((k) =>
       `<button class="chip ${f === k ? "on" : ""}" data-act="filter" data-f="${k}">${this.t("filter_" + k)}</button>`).join("");
-    return `<main><div class="row">${chips}<label class="row muted" style="margin-left:auto">${this.t("person")}
-      <select id="person-filter"><option value="">${this.t("everyone")}</option>${this.persons().map((p) =>
-        `<option value="${p.num}" ${String(p.num) === s.personFilter ? "selected" : ""}>${esc(p.name || p.num)}</option>`).join("")}</select></label>
+    const readerSel = multi ? `<label class="row muted" style="margin-left:auto">${this.t("reader")}
+      <select id="reader-filter"><option value="all">${this.t("all_readers")}</option>${s.devices.map((d) =>
+        `<option value="${d.entry_id}" ${d.entry_id === s.readerFilter ? "selected" : ""}>${esc(d.title)}</option>`).join("")}</select></label>` : "";
+    return `<main><div class="row">${chips}${readerSel}<label class="row muted" style="${multi ? "" : "margin-left:auto"}">${this.t("person")}
+      <select id="person-filter"><option value="">${this.t("everyone")}</option>${names.map((n) =>
+        `<option value="${esc(n)}" ${n === s.personFilter ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
       <span class="pill" style="background:#e7f6ee;color:#067647">● ${this.t("live")}</span></div>
       <div class="card tablewrap" style="padding:0">${rows || `<div class="ev muted">${this.t("never")}</div>`}</div></main>`;
   }

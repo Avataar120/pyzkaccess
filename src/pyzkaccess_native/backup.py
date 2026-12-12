@@ -45,13 +45,16 @@ def backup(dev: ZKAccess, tables: Optional[Iterable[str]] = None,
     names = list(tables) if tables else _skip_legacy(
         [t for t in CONFIG_TABLES + (LOG_TABLES if include_logs else ()) if t in available], available)
     info = dev.info()
+    data = {n: [_to_json(r) for r in dev.read_table(n)] for n in names}
+    # a table the device refused while being read (PUSH terminals) is left out
+    names = [n for n in names if n in dev.tables()]
     return {
         "format": FORMAT,
         "created": datetime.now().isoformat(timespec="seconds"),
         "device": {"serial_number": info.serial_number, "firmware": info.firmware,
                    "machine_type": info.machine_type},
         "schema": {n: [[f.name, f.type, f.index] for f in available[n].fields] for n in names},
-        "tables": {n: [_to_json(r) for r in dev.read_table(n)] for n in names},
+        "tables": {n: data[n] for n in names},
     }
 
 

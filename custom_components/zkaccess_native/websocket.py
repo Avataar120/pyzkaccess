@@ -114,12 +114,33 @@ async def ws_state(hass: HomeAssistant, connection, msg) -> None:
     await _guard(connection, msg, run())
 
 
+#: ``entry_id`` of the history and subscribe commands that covers every reader
+ALL_READERS = "all"
+
+
+def _readers(hass: HomeAssistant, entry_id: str) -> list[ZKCoordinator]:
+    """The reader ``entry_id``, or every loaded reader for :data:`ALL_READERS`."""
+    if entry_id != ALL_READERS:
+        return [_coordinator(hass, entry_id)]
+    return [e.runtime_data for e in hass.config_entries.async_loaded_entries(DOMAIN) if hasattr(e, "runtime_data")]
+
+
+def _tagged(coord: ZKCoordinator, ev: dict) -> dict:
+    """An access event with its reader (events stored before the field existed get it too)."""
+    return {**ev, "entry_id": coord.config_entry.entry_id, "reader": ev.get("reader") or coord.reader_name()}
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/history", ENTRY: str,
                                   vol.Optional("limit", default=200): vol.All(int, vol.Range(1, 500))})
 @callback
 def ws_history(hass: HomeAssistant, connection, msg) -> None:
-    coord = _coordinator(hass, msg["entry_id"])
-    history = list(reversed(coord.store.data["history"][-msg["limit"]:]))
+    """Latest access events of one reader, or of all readers (``entry_id: "all"``), newest first."""
+    history: list[dict] = []
+    for coord in _readers(hass, msg["entry_id"]):
+        history += [_tagged(coord, ev) for ev in reversed(coord.store.data["history"][-msg["limit"]:])]
+    # Newest first; the sort is stable, so events of the same second keep their order.
+    history.sort(key=lambda ev: ev.get("time") or "", reverse=True)
+    history = history[:msg["limit"]]
     # Card numbers only for administrators (the panel); the activity card works without them.
     if not connection.user.is_admin:
         history = [public_event(ev) for ev in history]
@@ -129,22 +150,24 @@ def ws_history(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe", ENTRY: str})
 @callback
 def ws_subscribe(hass: HomeAssistant, connection, msg) -> None:
-    """Push access events and "changed" notices until the panel unsubscribes."""
-    entry_id = msg["entry_id"]
-    _coordinator(hass, entry_id)
+    """Push access events and "changed" notices until the panel unsubscribes (one reader, or
+    every reader with ``entry_id: "all"``)."""
+    coords = _readers(hass, msg["entry_id"])
+    unsubs = []
+    for coord in coords:
+        def on_event(ev: dict, coord: ZKCoordinator = coord) -> None:
+            ev = _tagged(coord, ev)
+            if not connection.user.is_admin:
+                ev = public_event(ev)
+            connection.send_message(websocket_api.event_message(msg["id"], {"kind": "event", "event": ev}))
 
-    @callback
-    def on_event(ev: dict) -> None:
-        if not connection.user.is_admin:
-            ev = public_event(ev)
-        connection.send_message(websocket_api.event_message(msg["id"], {"kind": "event", "event": ev}))
+        def on_changed(extra: dict | None = None, coord: ZKCoordinator = coord) -> None:
+            connection.send_message(websocket_api.event_message(
+                msg["id"], {"kind": "changed", "entry_id": coord.config_entry.entry_id, **(extra or {})}))
 
-    @callback
-    def on_changed(extra: dict | None = None) -> None:
-        connection.send_message(websocket_api.event_message(msg["id"], {"kind": "changed", **(extra or {})}))
-
-    unsubs = [async_dispatcher_connect(hass, signal_event(entry_id), on_event),
-              async_dispatcher_connect(hass, signal_changed(entry_id), on_changed)]
+        entry_id = coord.config_entry.entry_id
+        unsubs += [async_dispatcher_connect(hass, signal_event(entry_id), callback(on_event)),
+                   async_dispatcher_connect(hass, signal_changed(entry_id), callback(on_changed))]
 
     @callback
     def unsubscribe() -> None:

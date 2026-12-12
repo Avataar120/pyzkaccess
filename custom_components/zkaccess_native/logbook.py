@@ -52,6 +52,9 @@ def async_describe_events(hass: HomeAssistant, async_describe_event) -> None:
             message = f"{txt['denied']} : {event_name}" if lang == "fr" else f"{txt['denied']}: {event_name}"
         else:
             message = event_name if lang == "fr" else d.get("event_name", "")
+        # Several readers: the reader's name comes first ("F34 Lite · Alice").
+        if d.get("reader"):
+            who = f"{d['reader']} · {who}"
         return {"name": who, "message": message}
 
     async_describe_event(DOMAIN, EVENT_ACCESS, describe)

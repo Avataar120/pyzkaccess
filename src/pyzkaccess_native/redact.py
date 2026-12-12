@@ -58,6 +58,34 @@ def params_text(text: str) -> str:
     return ",".join(out)
 
 
+def push_command(text: str) -> str:
+    """A PUSH command or record line, masked: ``DATA UPDATE user CardNo=8083260\tPin=1``
+    -> ``DATA UPDATE user CardNo=****3260\tPin=1``; templates become their size and hash,
+    ``SET OPTIONS ComPwd=1,...`` hides the password."""
+    import base64
+    import binascii
+    out = []
+    for word in text.split(" "):
+        items = []
+        for item in word.split("\t"):
+            key, sep, value = item.partition("=")
+            k = key.strip().lower()
+            if not sep or not value:
+                items.append(item)
+            elif "," in value:
+                items.append(params_text(item))
+            elif k in ("template", "tmp"):
+                try:
+                    raw = base64.b64decode(value + "=" * (-len(value) % 4))
+                except (binascii.Error, ValueError):
+                    raw = value.encode()
+                items.append(f"{key}={log_value('template', raw)}")
+            else:
+                items.append(f"{key}={log_value(key.strip(), value)}")
+        out.append("\t".join(items))
+    return " ".join(out)
+
+
 def rtlog_hex(data: bytes, size: int) -> str:
     """Real-time log as hex, one group per record, card numbers masked.
 

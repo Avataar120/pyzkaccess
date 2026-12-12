@@ -11,6 +11,28 @@ CONF_RTLOG_FORMAT = "rtlog_format"
 RTLOG_FORMATS = ("auto", "16", "36")
 
 DEFAULT_PORT = 4370
+
+#: How the integration talks to the device: PullSDK (it polls the device on TCP 4370) or
+#: PUSH (the terminal connects to Home Assistant's PUSH server).
+CONF_PROTOCOL = "protocol"
+PROTOCOL_PULL = "pullsdk"
+PROTOCOL_PUSH = "push"
+CONF_SERIAL = "serial"
+CONF_PUSH_PORT = "push_port"
+DEFAULT_PUSH_PORT = 8088
+#: PUSH: tables re-read at least this often (they are re-read at once when the terminal
+#: reports a change).
+PUSH_SNAPSHOT_REFRESH_SECONDS = 600
+#: PUSH set-up: how long the wizard waits for the terminal (restart, first contact).
+PUSH_RESTART_TIMEOUT_SECONDS = 150
+PUSH_CONTACT_TIMEOUT_SECONDS = 90
+#: PUSH: login of the terminal's web page, kept to change its settings later and to repair it
+CONF_WEB_USER = "web_user"
+CONF_WEB_PASSWORD = "web_password"
+#: PUSH set-up: entry whose people are copied once the new terminal is set up (then removed)
+CONF_COPY_FROM = "copy_from"
+#: PUSH: a terminal that has not called for this long gets a (fixable) repair issue
+PUSH_ISSUE_SECONDS = 10 * 60
 DEFAULT_POLL_INTERVAL = 1.0  # seconds between two real-time log polls
 POLL_INTERVAL_MIN = 0.3
 POLL_INTERVAL_MAX = 3.0

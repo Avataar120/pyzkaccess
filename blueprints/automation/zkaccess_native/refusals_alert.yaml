@@ -8,10 +8,13 @@ blueprint:
   source_url: https://github.com/Avataar120/pyzkaccess/blob/main/blueprints/automation/zkaccess_native/refusals_alert.yaml
   input:
     reader:
-      name: Reader
+      name: Readers
+      description: Leave empty for every reader, or pick one or more.
+      default: []
       selector:
         device:
           integration: zkaccess_native
+          multiple: true
     count:
       name: Number of refusals
       default: 3
@@ -30,6 +33,8 @@ mode: single
 max_exceeded: silent
 variables:
   reader: !input reader
+  # one reader (automations made before readers became a list) or a list; empty = every reader
+  readers: "{{ ([reader] if reader is string else (reader or [])) | reject('eq', '') | list }}"
   count: !input count
   window: !input window
 triggers:
@@ -38,22 +43,25 @@ triggers:
     event_data:
       result: denied
 conditions:
-  - "{{ trigger.event.data.device_id == reader }}"
+  - "{{ readers | count == 0 or trigger.event.data.device_id in readers }}"
 actions:
-  # The first refusal started this run; wait for the others within the window.
+  # The first refusal started this run; wait for the others within the window. Refusals of
+  # readers that are not chosen are skipped (inner loop) and do not count.
   - repeat:
       count: "{{ count | int - 1 }}"
       sequence:
-        - wait_for_trigger:
-            - trigger: event
-              event_type: zkaccess_native_access
-              event_data:
-                result: denied
-                device_id: "{{ reader }}"
-          timeout:
-            minutes: "{{ window | int }}"
-          continue_on_timeout: true
-        - if: "{{ wait.trigger is none }}"
-          then:
-            - stop: Not enough refusals in the window
+        - repeat:
+            sequence:
+              - wait_for_trigger:
+                  - trigger: event
+                    event_type: zkaccess_native_access
+                    event_data:
+                      result: denied
+                timeout:
+                  minutes: "{{ window | int }}"
+                continue_on_timeout: true
+              - if: "{{ wait.trigger is none }}"
+                then:
+                  - stop: Not enough refusals in the window
+            until: "{{ readers | count == 0 or wait.trigger.event.data.device_id in readers }}"
   - sequence: !input actions

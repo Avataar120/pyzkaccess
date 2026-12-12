@@ -71,3 +71,35 @@ async def test_blueprints(hass: HomeAssistant, blueprints):
     access(hass, result="denied", event=27)
     await hass.async_block_till_done()
     assert [c.data["what"] for c in calls] == ["garage", "alert"]
+
+
+async def test_blueprints_several_or_all_readers(hass: HomeAssistant, blueprints):
+    """reader: one device (older automations), a list, or empty = every reader."""
+    calls = async_mock_service(hass, "test", "automation")
+    act = lambda what: [{"action": "test.automation", "data": {"what": what}}]  # noqa: E731
+    assert await async_setup_component(hass, "automation", {"automation": [
+        {"id": "one", **use("category_actions", category=0, actions=act("one"))},
+        {"id": "list", "use_blueprint": {"path": "zkaccess_native/category_actions.yaml", "input": {
+            "reader": ["dev1", "dev2"], "category": 0, "actions": act("list")}}},
+        {"id": "all", "use_blueprint": {"path": "zkaccess_native/category_actions.yaml", "input": {
+            "reader": [], "category": 0, "actions": act("all")}}},
+        {"id": "ref", "use_blueprint": {"path": "zkaccess_native/refusals_alert.yaml", "input": {
+            "reader": ["dev1"], "count": 2, "window": 1, "actions": act("alert")}}},
+    ]})
+    await hass.async_block_till_done()
+    for dev in ("dev1", "dev2", "dev3"):
+        access(hass, result="granted", category_digit=0, person=1, device_id=dev)
+        await hass.async_block_till_done()
+    got = sorted(c.data["what"] for c in calls)
+    assert got == sorted(["one", "list", "all", "list", "all", "all"])
+    calls.clear()
+    access(hass, result="denied", event=34, device_id="dev1")
+    for _ in range(20):
+        await asyncio.sleep(0)
+    access(hass, result="denied", event=34, device_id="dev3")        # another reader: not counted
+    for _ in range(20):                                             # (the run keeps waiting: no block_till_done)
+        await asyncio.sleep(0)
+    assert not calls
+    access(hass, result="denied", event=34, device_id="dev1")
+    await hass.async_block_till_done()
+    assert [c.data["what"] for c in calls] == ["alert"]

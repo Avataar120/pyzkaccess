@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Rechercher un appareil ZKTeco",
-        "description": "Recherche des appareils PullSDK / ZKAccess (C3, inBio, MA500...) : broadcast sur le réseau de Home Assistant et test du port TCP 4370 sur {own}. Un appareil d'un autre sous-réseau ou VLAN n'est trouvé que si vous ajoutez sa plage ci-dessous. Ne gérez pas l'appareil depuis ZKAccess en même temps.",
+        "description": "Recherche des appareils PullSDK / ZKAccess (C3, inBio, MA500...) : broadcast sur le réseau de Home Assistant et test du port TCP 4370 sur {own}. Un appareil d'un autre sous-réseau ou VLAN n'est trouvé que si vous ajoutez sa plage ci-dessous. Ne gérez pas l'appareil depuis ZKAccess en même temps. Les terminaux PUSH (F34 Lite...), qui ferment le port 4370, sont trouvés par leur page web (HTTPS) sur les mêmes plages.",
         "data": {
           "networks": "Autres plages à rechercher (facultatif)"
         },
@@ -33,7 +33,7 @@
       },
       "dhcp_confirm": {
         "title": "Appareil ZKTeco trouvé",
-        "description": "Un appareil ZKTeco a été trouvé à l'adresse {host}. Le configurer ?"
+        "description": "Un appareil ZKTeco a été trouvé à l'adresse {host}. Le configurer ? (Un terminal PUSH est alors configuré par sa page web.)"
       },
       "reconfigure": {
         "title": "Adresse de l'appareil",
@@ -54,22 +54,118 @@
         "data": {
           "password": "Mot de passe de communication"
         }
+      },
+      "push_login": {
+        "title": "Terminal PUSH : connexion à la page web",
+        "description": "Home Assistant configure le terminal par sa page web (https://{host}) : il lit ce qu'est le terminal, le passe en A&C PUSH si besoin, règle ses paramètres et y écrit l'adresse de Home Assistant comme serveur. Les identifiants sont conservés avec l'appareil, pour changer ses réglages plus tard et le réparer s'il n'appelle plus Home Assistant. Deux mots de passe faux bloquent la page web 2 minutes.",
+        "data": {
+          "host": "Adresse du terminal",
+          "web_user": "Utilisateur web",
+          "web_password": "Mot de passe web",
+          "push_port": "Port du serveur PUSH"
+        },
+        "data_description": {
+          "web_password": "Mot de passe d'usine : admin@123.",
+          "push_port": "Port sur lequel Home Assistant écoute les terminaux PUSH (HTTP et HTTPS). Pas 8123 : il ne doit pas être exposé sur Internet."
+        }
+      },
+      "push_switch": {
+        "title": "Passer en A&C PUSH",
+        "description": "**{name}** ({host}) est en mode {mode}. Le passer en A&C PUSH **efface tout ce que contient le terminal** (utilisateurs, empreintes, cartes, journaux) et le redémarre ; les réglages réseau sont conservés. Continuer ?"
+      },
+      "push_password": {
+        "title": "Mot de passe web du terminal",
+        "description": "Le terminal {host} utilise encore son mot de passe web d'usine, connu de tous sur le réseau. Choisissez-en un nouveau : 8 à 14 caractères avec majuscule, minuscule, chiffre et un caractère parmi {specials} (pas de `-` ni d'espace : le terminal les refuse, et coupe au-delà de 14 caractères). Home Assistant le conserve avec l'appareil. Laisser vide pour garder le mot de passe d'usine.",
+        "data": {
+          "new_password": "Nouveau mot de passe web",
+          "confirm_password": "Nouveau mot de passe web (confirmation)"
+        }
+      },
+      "push_settings": {
+        "title": "Réglages du terminal",
+        "description": "Réglages du terminal {host}. Actuellement : ZKFinger {algorithm}, serveur {server}.\n\n**Changer l'algorithme d'empreinte efface le terminal** (utilisateurs, empreintes, journaux) et le redémarre. Les empreintes ZKFinger 10 peuvent être copiées depuis un lecteur PullSDK (MA500…) ; ZKFinger 13 reconnaît mieux mais ses empreintes ne passent qu'entre terminaux ZKFinger 13.",
+        "data": {
+          "algorithm": "Algorithme d'empreinte",
+          "threshold": "Seuil de reconnaissance 1:N",
+          "door_sensor": "Contact de porte",
+          "server_address": "Adresse de Home Assistant (serveur)",
+          "push_port": "Port du serveur PUSH",
+          "confirm_erase": "J'ai compris que le terminal sera effacé"
+        },
+        "data_description": {
+          "threshold": "25 (tolérant) à 50 (strict). 35 en usine ; montez-le si des doigts inconnus passent, baissez-le si des doigts connus sont refusés.",
+          "door_sensor": "Ce qui est câblé sur l'entrée contact de porte du terminal.",
+          "server_address": "Adresse que le terminal appelle. Détectée : l'adresse de Home Assistant sur le réseau du terminal.",
+          "confirm_erase": "Nécessaire seulement si l'algorithme change."
+        }
+      },
+      "push_network": {
+        "title": "Adresse du terminal",
+        "description": "Le terminal {host} a une adresse {mode}. La garder, lui donner une adresse fixe, ou la laisser choisir par votre serveur DHCP (réservez-la alors dans votre box). Home Assistant suit le terminal à sa nouvelle adresse.",
+        "data": {
+          "network_mode": "Adresse",
+          "ip": "Adresse IP",
+          "netmask": "Masque",
+          "gateway": "Passerelle",
+          "dns": "Serveur DNS"
+        },
+        "data_description": {
+          "ip": "Pour une adresse fixe seulement (les autres champs aussi)."
+        }
+      },
+      "push_copy": {
+        "title": "Personnes",
+        "description": "Copier sur ce terminal les personnes d'un lecteur déjà configuré (noms, catégories, cartes, codes et droits). Les empreintes ne sont copiées que depuis un lecteur du même algorithme (ce terminal : ZKFinger {algorithm} ; lecteurs PullSDK comme le MA500 : ZKFinger 10). Sinon les doigts sont à réenrôler.",
+        "data": {
+          "copy_from": "Copier depuis"
+        }
+      },
+      "push_menu": {
+        "title": "Terminal PUSH",
+        "description": "Que modifier sur le terminal {host} ?",
+        "menu_options": {
+          "push_settings": "Réglages et adresse de Home Assistant",
+          "push_network": "Adresse du terminal (fixe / DHCP)",
+          "push_password": "Mot de passe web",
+          "push_login": "Identifiants web (adresse, utilisateur, mot de passe, port)",
+          "push_copy": "Copier les personnes d'un autre lecteur"
+        }
       }
     },
     "error": {
       "cannot_connect": "Connexion impossible.",
       "invalid_auth": "Mot de passe de communication incorrect.",
       "invalid_network": "Plage invalide (ex. 192.168.5.0/24, au plus /22).",
-      "no_devices": "Aucun appareil trouvé. Ajoutez la plage du boîtier (ex. 192.168.5.0/24), ou validez à nouveau sans rien changer pour saisir son adresse."
+      "no_devices": "Aucun appareil trouvé. Ajoutez la plage du boîtier (ex. 192.168.5.0/24), ou validez à nouveau sans rien changer pour saisir son adresse.",
+      "web_invalid_auth": "Connexion à la page web refusée (utilisateur ou mot de passe).",
+      "web_locked": "La page web du terminal est bloquée après des connexions ratées : attendez 2 minutes.",
+      "not_a_terminal": "Cette page web ne ressemble pas à un terminal ZKTeco.",
+      "password_factory": "C'est le mot de passe d'usine.",
+      "password_length": "8 à 14 caractères.",
+      "password_characters": "Seulement lettres, chiffres et @#!$%&*+=?_.,:; (pas de -, d'espace ni d'accent).",
+      "password_classes": "Il faut une majuscule, une minuscule, un chiffre et un caractère spécial.",
+      "password_mismatch": "Les deux mots de passe diffèrent.",
+      "web_password_refused": "Le terminal a refusé ce mot de passe.",
+      "web_password_unconfirmed": "Le mot de passe a été envoyé mais la connexion avec échoue : essayez l'ancien et le nouveau sur la page web.",
+      "invalid_address": "Adresse invalide.",
+      "erase_not_confirmed": "Cochez la case : changer l'algorithme efface le terminal."
     },
     "abort": {
       "already_configured": "Cet appareil est déjà configuré.",
       "reconfigure_successful": "Les réglages de l'appareil ont été mis à jour.",
       "reauth_successful": "Le mot de passe a été mis à jour.",
       "wrong_device": "Un autre appareil répond à cette adresse (numéro de série différent).",
-      "cannot_connect": "Connexion impossible à l'appareil."
+      "cannot_connect": "Connexion impossible à l'appareil.",
+      "push_failed": "Échec de la configuration PUSH : {error}",
+      "web_locked": "La page web du terminal est bloquée après des échecs de connexion : attendez 2 minutes et recommencez.",
+      "web_invalid_auth": "Les identifiants web conservés sont refusés : utilisez « Identifiants web » pour les saisir à nouveau."
     },
-    "flow_title": "{name}"
+    "flow_title": "{name}",
+    "progress": {
+      "push_switch": "Passage de {host} en A&C PUSH et attente de son redémarrage (jusqu'à 2-3 minutes)...",
+      "push_point": "Application des réglages, écriture de {host} (port {port}) comme serveur du terminal et attente de son appel (jusqu'à 3 minutes si l'algorithme change)...",
+      "push_network": "Changement de l'adresse du terminal ({host}) et attente de son appel depuis celle-ci..."
+    }
   },
   "options": {
     "step": {
@@ -339,6 +435,31 @@
         "16": "16 octets (MA500, la plupart des lecteurs)",
         "36": "36 octets (C3-100/200/400, firmware récent)"
       }
+    },
+    "algorithm": {
+      "options": {
+        "10": "ZKFinger 10",
+        "13": "ZKFinger 13"
+      }
+    },
+    "door_sensor": {
+      "options": {
+        "0": "Aucun",
+        "1": "Normalement ouvert (NO)",
+        "2": "Normalement fermé (NF)"
+      }
+    },
+    "network_mode": {
+      "options": {
+        "keep": "Garder l'adresse actuelle",
+        "static": "Adresse fixe",
+        "dhcp": "DHCP"
+      }
+    },
+    "copy_from": {
+      "options": {
+        "none": "Personne (terminal vide)"
+      }
     }
   },
   "device_automation": {
@@ -376,6 +497,9 @@
     },
     "unknown_door": {
       "message": "La porte {door} n'existe pas : cet appareil a {doors} porte(s)."
+    },
+    "push_port": {
+      "message": "Impossible d'ouvrir le serveur PUSH sur le port {port} : {error}"
     }
   },
   "issues": {
@@ -386,6 +510,25 @@
     "slow_restarts": {
       "title": "{name} a dû être redémarré {count} fois en 24 heures",
       "description": "Le lecteur {host} est devenu lent (plus de 0,5 s par requête) et a été redémarré {count} fois ces dernières 24 heures. Si cela continue, vérifiez son alimentation, son réseau, et qu'aucun autre programme (ZKAccess, un script) ne lui parle en même temps. Ce message disparaît après 24 heures sans redémarrage de ce type."
+    },
+    "push_not_calling": {
+      "title": "{name} n'appelle pas Home Assistant",
+      "description": "Le terminal PUSH {host} n'a pas appelé Home Assistant depuis plus de {minutes} minutes : aucun accès n'est relayé. Vérifiez son alimentation et son réseau. Si Home Assistant a changé d'adresse ou de port, le terminal appelle toujours l'ancienne : **Valider** y écrit l'adresse actuelle (identifiants web conservés nécessaires ; sinon utilisez *Reconfigurer*).",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Repointer {name} vers Home Assistant",
+            "description": "Home Assistant se connecte à la page web de {name} ({host}) et y écrit {address} comme serveur."
+          }
+        },
+        "error": {
+          "web_invalid_auth": "Connexion à la page web refusée : changez le mot de passe par Reconfigurer.",
+          "cannot_connect": "La page web du terminal ne répond pas à {host}."
+        },
+        "abort": {
+          "entry_gone": "Cet appareil a été supprimé."
+        }
+      }
     }
   }
 }

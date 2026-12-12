@@ -286,7 +286,7 @@ class AccessManager:
                      "authorized": uid in authorized})
                 continue
             fingers = [{"finger_id": t["FingerID"], "size": t.get("Size"),
-                        "physical": self.store.physical_finger(uid, t["FingerID"])}
+                        "physical": self._physical(uid, t["FingerID"])}
                        for t in sorted(templates.get(uid, []), key=lambda r: r["FingerID"])]
             cred = {"user_id": uid, "fingers": fingers, "card": u.get("CardNo") or None,
                     "has_code": bool(u.get("Password")), "authorized": uid in authorized}
@@ -330,6 +330,14 @@ class AccessManager:
                 "cards": sum(1 for u in raw["users"] if u.get("CardNo")),
             },
         }
+
+    def _physical(self, user_id: int, finger_id: int) -> int | None:
+        """Physical finger of a template: the integration's record; on a PUSH terminal the
+        template number itself (its keypad numbers fingers 0-9 like the panel)."""
+        known = self.store.physical_finger(user_id, finger_id)
+        if known is None and getattr(self.client, "channel", None) is not None and 0 <= finger_id <= 9:
+            return finger_id
+        return known
 
     def person_user_ids(self, person: int, raw_users: list[dict[str, Any]] | None = None) -> list[int]:
         users = raw_users if raw_users is not None else self.client.read_table("user", fields=["Pin"])

@@ -2,17 +2,20 @@ blueprint:
   name: ZKAccess - run actions for a category
   description: >-
     When a known fingerprint, card, code or phone of the chosen category is presented on the
-    reader (optionally by one person only), run your actions. Works whether or not the
+    reader(s) (optionally by one person only), run your actions. Works whether or not the
     category opens the reader's own lock. The access is available in the actions as
     `trigger.event.data` (person_name, category, method, gesture...).
   domain: automation
   source_url: https://github.com/Avataar120/pyzkaccess/blob/main/blueprints/automation/zkaccess_native/category_actions.yaml
   input:
     reader:
-      name: Reader
+      name: Readers
+      description: Leave empty for every reader, or pick one or more.
+      default: []
       selector:
         device:
           integration: zkaccess_native
+          multiple: true
     category:
       name: Category digit
       description: The digit of the category (0 = Open; see the panel's Settings).
@@ -32,13 +35,15 @@ blueprint:
 mode: queued
 variables:
   reader: !input reader
+  # one reader (automations made before readers became a list) or a list; empty = every reader
+  readers: "{{ ([reader] if reader is string else (reader or [])) | reject('eq', '') | list }}"
   category: !input category
   person: !input person
 triggers:
   - trigger: event
     event_type: zkaccess_native_access
 conditions:
-  - "{{ trigger.event.data.device_id == reader }}"
+  - "{{ readers | count == 0 or trigger.event.data.device_id in readers }}"
   - "{{ trigger.event.data.result in ['granted', 'action'] }}"
   - "{{ trigger.event.data.category_digit | int(-1) == category | int }}"
   - "{{ person | int == 0 or trigger.event.data.person | int(-1) == person | int }}"

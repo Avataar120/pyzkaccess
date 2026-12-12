@@ -7,10 +7,13 @@ blueprint:
   source_url: https://github.com/Avataar120/pyzkaccess/blob/main/blueprints/automation/zkaccess_native/leave_lock_and_arm.yaml
   input:
     reader:
-      name: Reader
+      name: Readers
+      description: Leave empty for every reader, or pick one or more.
+      default: []
       selector:
         device:
           integration: zkaccess_native
+          multiple: true
     category:
       name: Category digit
       default: 9
@@ -40,6 +43,8 @@ blueprint:
 mode: single
 variables:
   reader: !input reader
+  # one reader (automations made before readers became a list) or a list; empty = every reader
+  readers: "{{ ([reader] if reader is string else (reader or [])) | reject('eq', '') | list }}"
   category: !input category
   lock: !input lock
   alarm: !input alarm
@@ -49,7 +54,7 @@ triggers:
   - trigger: event
     event_type: zkaccess_native_access
 conditions:
-  - "{{ trigger.event.data.device_id == reader }}"
+  - "{{ readers | count == 0 or trigger.event.data.device_id in readers }}"
   - "{{ trigger.event.data.result in ['granted', 'action'] }}"
   - "{{ trigger.event.data.category_digit | int(-1) == category | int }}"
 actions:

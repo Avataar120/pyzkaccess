@@ -6,7 +6,8 @@
 //   limit: 10                  # rows shown (1-100), default 10
 //   filter: all                # all | open | actions | denied
 //   person: 12                 # optional: only this person number
-//   device: <config entry id>  # optional: when several devices are set up
+//   device: all                # all (default): every reader; or one reader's config entry id
+//   show_reader: true          # reader name before the person ("F34 Lite · Alice"), default true
 // Date/time options following the user's Home Assistant profile: 12/24 h (time_format
 // "language" / "system" / "12" / "24", same rule as the HA frontend) and time zone ("server" =
 // the HA server's zone, "local" = the browser's).
@@ -100,12 +101,9 @@ class ZkAccessActivityCard extends HTMLElement {
     this._stop();
     const conn = this._hass.connection;
     try {
-      let entry = this._config.device;
-      if (!entry) {
-        const devices = await conn.sendMessagePromise({ type: `${DOMAIN}/devices` });
-        entry = devices[0]?.entry_id;
-      }
-      if (!entry) { this._error = this.t("no_device"); this.render(); return; }
+      const entry = this._config.device || "all";
+      const devices = await conn.sendMessagePromise({ type: `${DOMAIN}/devices` });
+      if (!devices.length) { this._error = this.t("no_device"); this.render(); return; }
       this._entry = entry;
       this._history = await conn.sendMessagePromise({ type: `${DOMAIN}/history`, entry_id: entry, limit: 300 });
       this._error = null;
@@ -142,10 +140,11 @@ class ZkAccessActivityCard extends HTMLElement {
       const parts = [h.category, h.method ? this.t("method_" + h.method) : null, h.phone, h.card && !h.person ? `#${h.card}` : null,
         h.gesture === "double" ? this.t("second_presentation") : null,
         (h.result === "denied" || h.result === "other") && this.eventName(h.event_name) !== who ? this.eventName(h.event_name) : null].filter(Boolean);
+      const shown = c.show_reader !== false && h.reader ? `${h.reader} · ${who}` : who;
       const badge = h.result === "action" ? (h.category || this.t("res_action")) : this.t("res_" + (h.result || "other"));
       return `<div class="ev"><span class="time">${esc(this.fmtTime(h.time))}</span>
         <span class="dot" style="background:${bg};color:${fg}">${icon}</span>
-        <div class="txt"><div class="who">${esc(who)}</div><div class="sub">${esc(parts.join(" · "))}</div></div>
+        <div class="txt"><div class="who">${esc(shown)}</div><div class="sub">${esc(parts.join(" · "))}</div></div>
         <span class="pill" style="background:${bg};color:${fg}">${esc(badge)}</span></div>`;
     }).join("");
     const body = this._error ? `<div class="ev sub">${esc(this._error)}</div>`
@@ -170,5 +169,5 @@ if (!customElements.get("zkaccess-activity-card")) {
   customElements.define("zkaccess-activity-card", ZkAccessActivityCard);
   window.customCards = window.customCards || [];
   window.customCards.push({ type: "zkaccess-activity-card", name: "ZKAccess activity",
-    description: "Access activity of a ZKAccess Native device (people, category, fingerprint / card / phone), live." });
+    description: "Access activity of one or all ZKAccess Native readers (people, category, fingerprint / card / phone), live." });
 }

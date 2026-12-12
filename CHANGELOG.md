@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- **PUSH terminals** (A&C PUSH / "Security PUSH" protocol, F34 Lite and similar): the terminal
+  connects to Home Assistant instead of being polled. New library modules:
+  - `pyzkaccess_native.push`: `PushServer` (HTTP and TLS on one port) and `ZKPush`, a client with
+    the interface of `ZKAccess` (users, rights, fingerprints, events, door control, backups);
+    templates of terminals above ZKFinger 10 are translated from/to `biodata` unified templates;
+    merged event codes (`SimpleEventType=1`) are mapped to the PullSDK codes (granted finger 14,
+    unknown finger 34...);
+  - `pyzkaccess_native.web`: the terminal's web page (identity, device type, server address)
+    and a search of terminal web pages on a network;
+  - `pyzkaccess_native.push_emulator`: a simulated PUSH terminal for tests.
+- Integration: the search also lists PUSH terminals (by their web page); the wizard logs in to
+  the web page (password not stored), switches the terminal to A&C PUSH after a warning (it
+  erases the terminal), writes Home Assistant's address as its server and waits for its first
+  contact. One PUSH server per port (default 8088, TLS with a self-signed certificate) is
+  shared by all PUSH terminals. A DHCP-discovered ZKTeco device without TCP 4370 is offered as
+  a PUSH terminal. A PUSH terminal is never rebooted for "slowness" (its polling interval is not
+  a response time), and its tables are re-read as soon as it reports a change.
+
 ## 0.6.7 - 2026-11-29
 
 - **Panels with several doors** (C3-200/400, #1): the *Door* tab of the panel only showed door 1.

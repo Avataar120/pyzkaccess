@@ -96,6 +96,10 @@ class EventType(IntEnum):
     FAILED_TO_CLOSE_DURING_NORMAL_OPEN_TZ = 37
     VERIFY_TYPE_INVALID = 41
     WIEGAND_FORMAT_ERROR = 42
+    #: F34 Lite: "invalid combination" on screen, e.g. a user in access group 0
+    INVALID_COMBINATION = 48
+    #: the case was opened (tamper switch), also at start-up while it is open
+    TAMPER_ALARM = 100
     DURESS_PASSWORD_OPEN = 101
     OPENED_ACCIDENTALLY = 102
     DURESS_FINGERPRINT_OPEN = 103
@@ -109,6 +113,7 @@ class EventType(IntEnum):
     DOOR_OPENED_BY_SUPERUSER = 208
     AUX_INPUT_DISCONNECTED = 220
     AUX_INPUT_SHORTED = 221
+    DOORBELL = 224
     DOOR_ALARM_STATUS = 255
 
     @property
@@ -119,7 +124,7 @@ class EventType(IntEnum):
 #: Event codes that mean "someone was granted access" (the door was released).
 GRANTED_EVENTS = frozenset({0, 1, 2, 3, 4, 5, 14, 15, 16, 17, 18, 19, 101, 103, 203, 208})
 #: Event codes that mean "someone was refused".
-DENIED_EVENTS = frozenset({20, 21, 22, 23, 24, 25, 27, 29, 30, 31, 33, 34, 35, 41, 42})
+DENIED_EVENTS = frozenset({20, 21, 22, 23, 24, 25, 27, 29, 30, 31, 33, 34, 35, 41, 42, 48})
 
 
 class VerifyMode(IntEnum):

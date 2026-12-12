@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Search for a ZKTeco device",
-        "description": "Looks for PullSDK / ZKAccess devices (C3, inBio, MA500...): broadcast on Home Assistant's network and TCP port 4370 tried on {own}. A device on another subnet or VLAN is only found when you add its range below. Do not manage the device from ZKAccess at the same time.",
+        "description": "Looks for PullSDK / ZKAccess devices (C3, inBio, MA500...): broadcast on Home Assistant's network and TCP port 4370 tried on {own}. A device on another subnet or VLAN is only found when you add its range below. Do not manage the device from ZKAccess at the same time. PUSH terminals (F34 Lite...), which close port 4370, are found by their web page (HTTPS) on the same ranges.",
         "data": {
           "networks": "Other ranges to search (optional)"
         },
@@ -33,7 +33,7 @@
       },
       "dhcp_confirm": {
         "title": "ZKTeco device found",
-        "description": "A ZKTeco device was found at {host}. Set it up?"
+        "description": "A ZKTeco device was found at {host}. Set it up? (A PUSH terminal is then set up through its web page.)"
       },
       "reconfigure": {
         "title": "Device address",
@@ -54,22 +54,118 @@
         "data": {
           "password": "Communication password"
         }
+      },
+      "push_login": {
+        "title": "PUSH terminal: web page login",
+        "description": "Home Assistant sets the terminal up through its web page (https://{host}): it reads what the terminal is, switches it to A&C PUSH if needed, adjusts its settings and writes Home Assistant's address as its server. The login is kept with the device, to change its settings later and to repair it if it stops calling Home Assistant. Two wrong passwords lock the web page for 2 minutes.",
+        "data": {
+          "host": "Terminal address",
+          "web_user": "Web user name",
+          "web_password": "Web password",
+          "push_port": "PUSH server port"
+        },
+        "data_description": {
+          "web_password": "Factory password: admin@123.",
+          "push_port": "Port Home Assistant listens on for PUSH terminals (HTTP and HTTPS). Not 8123: it must not be exposed to the Internet."
+        }
+      },
+      "push_switch": {
+        "title": "Switch to A&C PUSH",
+        "description": "**{name}** ({host}) is in {mode} mode. Switching it to A&C PUSH **erases everything stored on the terminal** (users, fingerprints, cards, logs) and restarts it; network settings are kept. Continue?"
+      },
+      "push_password": {
+        "title": "Web password of the terminal",
+        "description": "The terminal at {host} still uses its factory web password, known to everyone on the network. Choose a new one: 8 to 14 characters with upper case, lower case, digits and one of {specials} (no `-`, no space: the terminal refuses them, and cuts anything longer than 14 characters). Home Assistant keeps it with the device. Leave empty to keep the factory password.",
+        "data": {
+          "new_password": "New web password",
+          "confirm_password": "New web password again"
+        }
+      },
+      "push_settings": {
+        "title": "Terminal settings",
+        "description": "Settings of the terminal at {host}. Currently: ZKFinger {algorithm}, server {server}.\n\n**Changing the fingerprint algorithm erases the terminal** (users, fingerprints, logs) and restarts it. ZKFinger 10 templates can be copied from a PullSDK reader (MA500...); ZKFinger 13 recognises better but its templates only travel between ZKFinger 13 terminals.",
+        "data": {
+          "algorithm": "Fingerprint algorithm",
+          "threshold": "1:N matching threshold",
+          "door_sensor": "Door contact",
+          "server_address": "Home Assistant address (server)",
+          "push_port": "PUSH server port",
+          "confirm_erase": "I understand the terminal will be erased"
+        },
+        "data_description": {
+          "threshold": "25 (lenient) to 50 (strict). 35 is the factory value; raise it if strangers' fingers are accepted, lower it if known fingers are refused.",
+          "door_sensor": "What is wired to the door contact input of the terminal.",
+          "server_address": "Address the terminal calls. Detected: Home Assistant's address on the terminal's network.",
+          "confirm_erase": "Needed only when the algorithm changes."
+        }
+      },
+      "push_network": {
+        "title": "Terminal address",
+        "description": "The terminal at {host} has a {mode} address. Keep it, give it a fixed address, or let your DHCP server choose (then reserve its address in your router). Home Assistant follows the terminal to its new address.",
+        "data": {
+          "network_mode": "Address",
+          "ip": "IP address",
+          "netmask": "Netmask",
+          "gateway": "Gateway",
+          "dns": "DNS server"
+        },
+        "data_description": {
+          "ip": "For a fixed address only (the other fields too)."
+        }
+      },
+      "push_copy": {
+        "title": "People",
+        "description": "Copy the people of a reader already set up to this terminal (names, categories, cards, codes and rights). Fingerprints are copied only from a reader using the same algorithm (this terminal: ZKFinger {algorithm}; PullSDK readers such as the MA500: ZKFinger 10). Otherwise fingers are enrolled again.",
+        "data": {
+          "copy_from": "Copy from"
+        }
+      },
+      "push_menu": {
+        "title": "PUSH terminal",
+        "description": "What to change on the terminal at {host}?",
+        "menu_options": {
+          "push_settings": "Settings and Home Assistant address",
+          "push_network": "Terminal address (fixed / DHCP)",
+          "push_password": "Web password",
+          "push_login": "Web login (address, user name, password, port)",
+          "push_copy": "Copy the people of another reader"
+        }
       }
     },
     "error": {
       "cannot_connect": "Cannot connect to the device.",
       "invalid_auth": "Wrong communication password.",
       "invalid_network": "Invalid range (e.g. 192.168.5.0/24, at most /22).",
-      "no_devices": "No device found. Add the device's range (e.g. 192.168.5.0/24), or submit again unchanged to enter its address."
+      "no_devices": "No device found. Add the device's range (e.g. 192.168.5.0/24), or submit again unchanged to enter its address.",
+      "web_invalid_auth": "Web page login refused (user name or password).",
+      "web_locked": "The terminal's web page is locked after failed logins: wait 2 minutes.",
+      "not_a_terminal": "This web page does not look like a ZKTeco terminal.",
+      "password_factory": "This is the factory password.",
+      "password_length": "8 to 14 characters.",
+      "password_characters": "Only letters, digits and @#!$%&*+=?_.,:; (no -, no space, no accent).",
+      "password_classes": "Upper case, lower case, a digit and a special character are needed.",
+      "password_mismatch": "The two passwords differ.",
+      "web_password_refused": "The terminal refused this password.",
+      "web_password_unconfirmed": "The password was sent but logging in with it failed: try the old one and the new one on the web page.",
+      "invalid_address": "Invalid address.",
+      "erase_not_confirmed": "Tick the box: changing the algorithm erases the terminal."
     },
     "abort": {
       "already_configured": "This device is already configured.",
       "reconfigure_successful": "The device settings were updated.",
       "reauth_successful": "The password was updated.",
       "wrong_device": "Another device answers at this address (different serial number).",
-      "cannot_connect": "Cannot connect to the device."
+      "cannot_connect": "Cannot connect to the device.",
+      "push_failed": "PUSH set-up failed: {error}",
+      "web_locked": "The terminal's web page is locked after failed logins: wait 2 minutes and try again.",
+      "web_invalid_auth": "The stored web login is refused: use \"Web login\" to enter it again."
     },
-    "flow_title": "{name}"
+    "flow_title": "{name}",
+    "progress": {
+      "push_switch": "Switching {host} to A&C PUSH and waiting for its restart (up to 2-3 minutes)...",
+      "push_point": "Applying the settings, writing {host} (port {port}) as the terminal's server and waiting for its call (up to 3 minutes when the algorithm changes)...",
+      "push_network": "Changing the terminal's address ({host}) and waiting for its call from there..."
+    }
   },
   "options": {
     "step": {
@@ -339,6 +435,31 @@
         "16": "16 bytes (MA500, most readers)",
         "36": "36 bytes (C3-100/200/400, recent firmware)"
       }
+    },
+    "algorithm": {
+      "options": {
+        "10": "ZKFinger 10",
+        "13": "ZKFinger 13"
+      }
+    },
+    "door_sensor": {
+      "options": {
+        "0": "None",
+        "1": "Normally open (NO)",
+        "2": "Normally closed (NC)"
+      }
+    },
+    "network_mode": {
+      "options": {
+        "keep": "Keep the current address",
+        "static": "Fixed address",
+        "dhcp": "DHCP"
+      }
+    },
+    "copy_from": {
+      "options": {
+        "none": "Nobody (empty terminal)"
+      }
     }
   },
   "device_automation": {
@@ -376,6 +497,9 @@
     },
     "unknown_door": {
       "message": "Door {door} does not exist: this device has {doors} door(s)."
+    },
+    "push_port": {
+      "message": "Cannot open the PUSH server on port {port}: {error}"
     }
   },
   "issues": {
@@ -386,6 +510,25 @@
     "slow_restarts": {
       "title": "{name} had to be rebooted {count} times in 24 hours",
       "description": "The reader at {host} became slow (over 0.5 s per request) and was rebooted {count} times in the last 24 hours. If this goes on, check its power supply and network, and whether another program (ZKAccess, a script) talks to it at the same time. This message disappears after 24 hours without such a reboot."
+    },
+    "push_not_calling": {
+      "title": "{name} does not call Home Assistant",
+      "description": "The PUSH terminal at {host} has not called Home Assistant for more than {minutes} minutes: no access is relayed. Check its power supply and network. If Home Assistant changed address or port, the terminal still calls the old one: **Submit** writes the current address into it (needs the web login kept with the device; otherwise use *Reconfigure*).",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Point {name} at Home Assistant again",
+            "description": "Home Assistant logs in to the web page of {name} ({host}) and writes {address} as its server."
+          }
+        },
+        "error": {
+          "web_invalid_auth": "Web page login refused: change the password with Reconfigure.",
+          "cannot_connect": "The terminal's web page does not answer at {host}."
+        },
+        "abort": {
+          "entry_gone": "This device was removed."
+        }
+      }
     }
   }
 }

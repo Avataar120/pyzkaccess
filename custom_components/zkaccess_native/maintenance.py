@@ -12,9 +12,10 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
-from .const import (DOMAIN, RESTART_WAIT_SECONDS, SLOW_RESTART_COOLDOWN_SECONDS, SLOW_RESTARTS_ISSUE_COUNT,
+from .const import (DOMAIN, PUSH_ISSUE_SECONDS, RESTART_WAIT_SECONDS, SLOW_RESTART_COOLDOWN_SECONDS, SLOW_RESTARTS_ISSUE_COUNT,
                     SLOW_THRESHOLD_SECONDS, UNREACHABLE_ISSUE_SECONDS)
 from .helpers import signal_changed
+from .repairs import create_push_issue
 
 #: reboots kept for the response time chart
 RESTART_HISTORY_DAYS = timedelta(days=366)
@@ -47,7 +48,11 @@ class MaintenanceMixin:
         now = time.monotonic()
         if self._unreachable_since is None:
             self._unreachable_since = now
-        elif not self._unreachable_issue and now - self._unreachable_since > UNREACHABLE_ISSUE_SECONDS:
+        elif self.push and not self._unreachable_issue and now - self._unreachable_since > PUSH_ISSUE_SECONDS:
+            # a PUSH terminal calls Home Assistant: fixable from its web page (new HA address)
+            self._unreachable_issue = True
+            create_push_issue(self.hass, self.config_entry, PUSH_ISSUE_SECONDS // 60)
+        elif not self.push and not self._unreachable_issue and now - self._unreachable_since > UNREACHABLE_ISSUE_SECONDS:
             self._unreachable_issue = True
             ir.async_create_issue(
                 self.hass, DOMAIN, self._issue_id("unreachable"), is_fixable=False,
@@ -77,7 +82,11 @@ class MaintenanceMixin:
         return self.store.data.setdefault("maintenance", {"nightly_restart": True, "slow_restart": True})
 
     def _measure_response(self) -> float:
-        """Median of 3 clock reads (a cheap request): the device's own response time."""
+        """Median of 3 clock reads (a cheap request): the device's own response time.
+        A PUSH terminal is not asked anything: its time is the interval between two of
+        its polls (about its RequestDelay)."""
+        if getattr(self, "push", False):
+            return self.client.response_time() or 0.0
         times = []
         for _ in range(3):
             start = time.monotonic()
@@ -94,7 +103,9 @@ class MaintenanceMixin:
             return None
         self.response_time = round(value, 3)
         self.async_update_listeners()
-        if (value > SLOW_THRESHOLD_SECONDS and self.maintenance.get("slow_restart", True)
+        # A PUSH terminal's polling interval says nothing about its health: never rebooted for it.
+        if (not getattr(self, "push", False) and value > SLOW_THRESHOLD_SECONDS
+                and self.maintenance.get("slow_restart", True)
                 and (self._last_auto_restart is None
                      or time.monotonic() - self._last_auto_restart > SLOW_RESTART_COOLDOWN_SECONDS)):
             _LOGGER.warning("%s answers in %.2f s (over %.1f s): rebooting it",

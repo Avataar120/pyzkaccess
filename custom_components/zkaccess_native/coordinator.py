@@ -22,8 +22,10 @@ from datetime import datetime
 from pyzkaccess_native import (AccessEvent, DeviceError, DeviceInfo, DoorStatus, RepeatDetector, ZKAccess,
                                ZKConnectionError, ZKError)
 from pyzkaccess_native.events import DENIED_EVENTS, GRANTED_EVENTS, EventType
+from pyzkaccess_native.push import PushServer, ZKPush
 
-from .const import (CONF_POLL_INTERVAL, CONF_RTLOG_FORMAT, CONF_SYNC_CLOCK, DEFAULT_SECOND_WINDOW, DEFAULT_SYNC_CLOCK, DOMAIN,
+from .const import (CONF_POLL_INTERVAL, CONF_PROTOCOL, CONF_RTLOG_FORMAT, CONF_SERIAL, CONF_SYNC_CLOCK,
+                    PROTOCOL_PUSH, PUSH_SNAPSHOT_REFRESH_SECONDS, DEFAULT_SECOND_WINDOW, DEFAULT_SYNC_CLOCK, DOMAIN,
                     ENROLL_TIMEOUT_SECONDS, EVENT_ACCESS, IDENTIFY_PINS, PANEL_URL, RESULT_ACTION,
                     RESULT_DENIED, RESULT_GRANTED, RESULT_OTHER, RETRY_MAX_SECONDS, RETRY_MIN_SECONDS,
                     SNAPSHOT_REFRESH_SECONDS, TOGGLE_INACTIVE_STATES)
@@ -42,18 +44,32 @@ T = TypeVar("T")
 class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoordinator[ZKData]):
     config_entry: ConfigEntry
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, store: AccessStore) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, store: AccessStore,
+                 push_server: Optional[PushServer] = None) -> None:
         interval = poll_interval(entry.options)
         super().__init__(hass, _LOGGER, name=DOMAIN, config_entry=entry,
                          update_interval=timedelta(seconds=interval), always_update=False)
         self.live_options: dict[str, Any] = dict(entry.options)
-        forced = entry.options.get(CONF_RTLOG_FORMAT, "auto")
-        self.client = ZKAccess(entry.data[CONF_HOST], entry.data.get(CONF_PORT, 4370),
-                               entry.data.get(CONF_PASSWORD, ""),
-                               rtlog_format=int(forced) if forced in ("16", "36") else None)
+        #: entry data this coordinator runs with (a change means: reload)
+        self.entry_data: dict[str, Any] = dict(entry.data)
         self.store = store
-        # Record format detected on an earlier run: no guess needed after a restart.
-        self.client.detected_rtlog_format = store.data.get("rtlog_format")
+        #: PUSH terminal (it connects to Home Assistant) rather than a PullSDK device
+        self.push = entry.data.get(CONF_PROTOCOL) == PROTOCOL_PUSH
+        self.client: ZKAccess
+        if self.push:
+            assert push_server is not None
+            self.client = ZKPush(entry.data[CONF_SERIAL], push_server)
+            self.client.host = entry.data.get(CONF_HOST) or entry.data[CONF_SERIAL]
+            # What the terminal told at its last registration: it only registers again after
+            # a restart, while Home Assistant may restart any time.
+            self.client.channel.registry.update(store.data.get("push_registry") or {})
+        else:
+            forced = entry.options.get(CONF_RTLOG_FORMAT, "auto")
+            self.client = ZKAccess(entry.data[CONF_HOST], entry.data.get(CONF_PORT, 4370),
+                                   entry.data.get(CONF_PASSWORD, ""),
+                                   rtlog_format=int(forced) if forced in ("16", "36") else None)
+            # Record format detected on an earlier run: no guess needed after a restart.
+            self.client.detected_rtlog_format = store.data.get("rtlog_format")
         self.info: Optional[DeviceInfo] = None
         backup_dir = Path(hass.config.path(DOMAIN, "backups", entry.unique_id or entry.entry_id))
         self.manager = AccessManager(self.client, store, backup_dir,
@@ -124,10 +140,24 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
 
     def _connect(self) -> None:
         self.client.connect()
+        if self.push:
+            self._push_capabilities()
         self.info = self.client.info()
         self._measure_clock()
         if self.config_entry.options.get(CONF_SYNC_CLOCK, DEFAULT_SYNC_CLOCK):
             self.client.set_time()
+
+    #: what the integration needs to know about a PUSH terminal (algorithm, doors, events)
+    PUSH_CAPABILITIES = ("~ZKFPVersion", "MultiBioVersion", "SimpleEventType", "LockCount", "~DeviceName",
+                         "FirmVer", "ReaderCount", "AuxInCount", "AuxOutCount", "MachineType")
+
+    def _push_capabilities(self) -> None:
+        """Ask a PUSH terminal what its registration would have told (Home Assistant started
+        after the terminal: no registration seen and nothing stored yet)."""
+        registry = self.client.channel.registry
+        missing = [k for k in self.PUSH_CAPABILITIES if k not in registry]
+        if "~ZKFPVersion" in missing:
+            registry.update(self.client.get_params(missing))
 
     def _measure_clock(self) -> None:
         try:
@@ -144,12 +174,31 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
     def _poll_locked(self) -> tuple[list[Any], Optional[dict[str, Any]], Optional[int]]:
         self._ensure_connected()
         records = self.client.poll()
-        detected = self.client.detected_rtlog_format
-        if detected and detected != self.store.data.get("rtlog_format"):
-            self.store.data["rtlog_format"] = detected
-            self.store.save()
+        refresh = SNAPSHOT_REFRESH_SECONDS
+        if self.push:
+            # The terminal uploads every change made on it (keypad enrolment...): its tables
+            # are read again then, and otherwise rarely (each read takes a few polls).
+            refresh = PUSH_SNAPSHOT_REFRESH_SECONDS
+            if self.client.channel.changed.is_set():
+                self.client.channel.changed.clear()
+                self._snapshot_at = None
+            if not any(isinstance(r, DoorStatus) for r in records) and (self.data is None or self.data.status is None):
+                # PullSDK devices give the door state on every poll; a PUSH terminal only when it
+                # changes: start from the last one it posted.
+                last = self.client.door_status()
+                if last is not None:
+                    records.append(last)
+            registry = dict(self.client.channel.registry)
+            if registry and registry != self.store.data.get("push_registry"):
+                self.store.data["push_registry"] = registry
+                self.store.save()
+        else:
+            detected = self.client.detected_rtlog_format
+            if detected and detected != self.store.data.get("rtlog_format"):
+                self.store.data["rtlog_format"] = detected
+                self.store.save()
         raw = None
-        if self._snapshot_at is None or time.monotonic() - self._snapshot_at > SNAPSHOT_REFRESH_SECONDS:
+        if self._snapshot_at is None or time.monotonic() - self._snapshot_at > refresh:
             raw = self.manager.read_raw()
             self._snapshot_at = time.monotonic()
         enrolled = None
@@ -482,6 +531,9 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
         device = devices[0] if devices else None
         return {
             "device_id": device.id if device else None,
+            # Name of the reader (as renamed in Home Assistant): automations and histories that
+            # cover several readers tell them apart with it.
+            "reader": self.reader_name(device),
             "result": result,
             "granted": result == RESULT_GRANTED,
             "denied": result == RESULT_DENIED,
@@ -505,6 +557,14 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
             "verify_mode": verify_mode,
             "time": when or dt_util.now().isoformat(),
         }
+
+    def reader_name(self, device: Any = None) -> str:
+        """The reader's name: its device name in Home Assistant, else the entry title."""
+        if device is None:
+            devices = dr.async_entries_for_config_entry(dr.async_get(self.hass), self.config_entry.entry_id)
+            device = devices[0] if devices else None
+        name = (device.name_by_user or device.name) if device else None
+        return (name or self.config_entry.title or str(self.config_entry.unique_id)).strip()
 
     @callback
     def _publish(self, events: list[dict[str, Any]]) -> None:
