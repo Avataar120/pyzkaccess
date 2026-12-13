@@ -17,6 +17,7 @@ from __future__ import annotations
 import html
 import secrets
 import socket
+import socketserver
 import threading
 import time
 import urllib.parse
@@ -27,8 +28,8 @@ from . import web as zkweb
 
 
 class _Server(ThreadingHTTPServer):
-    """Rebinds its port at once after a restart and drops its connections when it stops,
-    like a terminal that reboots (macOS refuses the port while old connections live)."""
+    """Listens at once (no name lookup) and ends its connections when it stops, like a
+    terminal that reboots."""
     allow_reuse_address = True
     daemon_threads = True
 
@@ -37,12 +38,10 @@ class _Server(ThreadingHTTPServer):
         super().__init__(*args, **kwargs)
 
     def server_bind(self) -> None:
-        if hasattr(socket, "SO_REUSEPORT"):
-            try:
-                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-            except OSError:
-                pass
-        super().server_bind()
+        # HTTPServer.server_bind() looks its own name up (getfqdn), which can take seconds
+        # on some machines (macOS runners): a terminal is back as soon as it listens.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
 
     def process_request(self, request: Any, client_address: Any) -> None:
         self.connections.add(request)
@@ -53,13 +52,13 @@ class _Server(ThreadingHTTPServer):
         super().shutdown_request(request)
 
     def drop_connections(self) -> None:
+        """End the kept-alive connections: reading stops, so a response being sent still
+        goes out whole, then each handler closes its connection by itself."""
         for conn in list(self.connections):
             try:
-                conn.shutdown(socket.SHUT_RDWR)
+                conn.shutdown(socket.SHUT_RD)
             except OSError:
                 pass
-            conn.close()
-        self.connections.clear()
 
 
 def _select(name: str, choices: Dict[str, str], current: str) -> str:
