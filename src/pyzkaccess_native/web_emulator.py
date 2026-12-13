@@ -100,7 +100,12 @@ class WebSimulator:
                 self.push.stop()
             self.stop()
             time.sleep(self.restart_seconds)
-            self.start()
+            for _ in range(50):      # the port can stay busy a moment after close (macOS)
+                try:
+                    self.start()
+                    return
+                except OSError:
+                    time.sleep(0.2)
         threading.Thread(target=later, daemon=True).start()
 
     def _sync_push(self) -> None:

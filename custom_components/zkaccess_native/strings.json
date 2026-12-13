@@ -500,12 +500,11 @@
     },
     "push_not_calling": {
       "title": "{name} does not call Home Assistant",
-      "description": "The PUSH terminal at {host} has not called Home Assistant for more than {minutes} minutes: no access is relayed. Check its power supply and network. If Home Assistant changed address or port, the terminal still calls the old one: **Submit** writes the current address into it (needs the web login kept with the device; otherwise use *Reconfigure*).",
       "fix_flow": {
         "step": {
           "confirm": {
             "title": "Point {name} at Home Assistant again",
-            "description": "Home Assistant logs in to the web page of {name} ({host}) and writes {address} as its server."
+            "description": "The PUSH terminal at {host} has not called Home Assistant for more than {minutes} minutes: no access is relayed. Check its power supply and network. If Home Assistant changed address or port, the terminal still calls the old one: **Submit** logs in to its web page and writes {address} as its server."
           }
         },
         "error": {
@@ -516,6 +515,10 @@
           "entry_gone": "This device was removed."
         }
       }
+    },
+    "push_not_calling_manual": {
+      "title": "{name} does not call Home Assistant",
+      "description": "The PUSH terminal at {host} has not called Home Assistant for more than {minutes} minutes: no access is relayed. Check its power supply and network. If Home Assistant changed address or port, the terminal still calls the old one: use *Reconfigure* on the device to write the current address into it."
     }
   }
 }

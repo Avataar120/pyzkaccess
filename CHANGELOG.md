@@ -52,6 +52,10 @@
   `ZKPush.batch()` (writes sent in one poll instead of one poll each), `save_user`/`save_template`
   write without reading first, a terminal that never sends its rights back is not asked again,
   and detaching a terminal wakes the commands waiting for it.
+- PUSH repair issue "does not call Home Assistant": fixable (*Submit* rewrites the server
+  address) only when the web login is kept; otherwise it explains how to use *Reconfigure*.
+- Diagnostics: the web login of a PUSH terminal is hidden.
+- Web page emulator: a restart waits for its port to be free again (tests on macOS).
 
 ## 0.6.7 - 2026-11-29
 

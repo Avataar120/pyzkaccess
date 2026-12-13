@@ -32,10 +32,12 @@ def issue_id(entry_id: str) -> str:
 
 
 def create_push_issue(hass: HomeAssistant, entry: Any, minutes: int) -> None:
-    """"Terminal not calling": fixable when the web login is kept."""
+    """"Terminal not calling": fixable when the web login is kept, otherwise only explained."""
+    fixable = bool(entry.data.get(CONF_WEB_PASSWORD))
     ir.async_create_issue(
-        hass, DOMAIN, issue_id(entry.entry_id), is_fixable=bool(entry.data.get(CONF_WEB_PASSWORD)),
-        severity=ir.IssueSeverity.WARNING, translation_key="push_not_calling",
+        hass, DOMAIN, issue_id(entry.entry_id), is_fixable=fixable,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="push_not_calling" if fixable else "push_not_calling_manual",
         data={"entry_id": entry.entry_id},
         translation_placeholders={"name": entry.title.strip() or str(entry.unique_id),
                                   "host": entry.data.get(CONF_HOST, "?"), "minutes": str(minutes)})
@@ -88,6 +90,7 @@ class PushNotCallingFlow(RepairsFlow):
                 return self.async_create_entry(data={})
         return self.async_show_form(step_id="confirm", data_schema=vol.Schema({}), errors=errors,
                                     description_placeholders={"name": entry.title, "host": host,
+                                                              "minutes": str(PUSH_ISSUE_SECONDS // 60),
                                                               "address": f"{address}:{port}"})
 
 

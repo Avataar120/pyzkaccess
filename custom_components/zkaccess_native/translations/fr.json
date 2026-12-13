@@ -500,12 +500,11 @@
     },
     "push_not_calling": {
       "title": "{name} n'appelle pas Home Assistant",
-      "description": "Le terminal PUSH {host} n'a pas appelé Home Assistant depuis plus de {minutes} minutes : aucun accès n'est relayé. Vérifiez son alimentation et son réseau. Si Home Assistant a changé d'adresse ou de port, le terminal appelle toujours l'ancienne : **Valider** y écrit l'adresse actuelle (identifiants web conservés nécessaires ; sinon utilisez *Reconfigurer*).",
       "fix_flow": {
         "step": {
           "confirm": {
             "title": "Repointer {name} vers Home Assistant",
-            "description": "Home Assistant se connecte à la page web de {name} ({host}) et y écrit {address} comme serveur."
+            "description": "Le terminal PUSH {host} n'a pas appelé Home Assistant depuis plus de {minutes} minutes : aucun accès n'est relayé. Vérifiez son alimentation et son réseau. Si Home Assistant a changé d'adresse ou de port, le terminal appelle toujours l'ancienne : **Valider** se connecte à sa page web et y écrit {address} comme serveur."
           }
         },
         "error": {
@@ -516,6 +515,10 @@
           "entry_gone": "Cet appareil a été supprimé."
         }
       }
+    },
+    "push_not_calling_manual": {
+      "title": "{name} n'appelle pas Home Assistant",
+      "description": "Le terminal PUSH {host} n'a pas appelé Home Assistant depuis plus de {minutes} minutes : aucun accès n'est relayé. Vérifiez son alimentation et son réseau. Si Home Assistant a changé d'adresse ou de port, le terminal appelle toujours l'ancienne : utilisez *Reconfigurer* sur l'appareil pour y écrire l'adresse actuelle."
     }
   }
 }

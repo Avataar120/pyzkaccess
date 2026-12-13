@@ -378,6 +378,14 @@ async def test_push_repair_points_terminal_again(hass: HomeAssistant, push_port,
     assert result["step_id"] == "confirm"
     result = await flow.async_step_confirm({})
     assert result["type"] is FlowResultType.CREATE_ENTRY
+
+    # without the web login kept: same message, but explained only (Reconfigure), not fixable
+    other = MockConfigEntry(domain=DOMAIN, unique_id="NOWEB0000001", title="Cellar", data={
+        CONF_PROTOCOL: PROTOCOL_PUSH, CONF_SERIAL: "NOWEB0000001", CONF_HOST: "127.0.0.9"})
+    other.add_to_hass(hass)
+    repairs.create_push_issue(hass, other, 10)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"unreachable_{other.entry_id}")
+    assert not issue.is_fixable and issue.translation_key == "push_not_calling_manual"
     assert web.server_port == push_port
     # the fix starts the entry again (it was not loaded)
     assert await _until(hass, lambda: entry.state is config_entries.ConfigEntryState.LOADED, 20)

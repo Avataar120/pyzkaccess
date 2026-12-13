@@ -1,4 +1,5 @@
 """Set-up of a PUSH terminal through its web page, against the simulated page."""
+import sys
 import time
 
 import pytest
@@ -9,6 +10,8 @@ from pyzkaccess_native.push_emulator import PushTerminal
 from pyzkaccess_native.web_emulator import WebSimulator
 
 GOOD = "Good@Pass12"
+#: only Linux answers on the whole 127.0.0.0/8 range; macOS has 127.0.0.1 alone
+needs_loopback_range = pytest.mark.skipif(sys.platform != "linux", reason="needs 127.0.0.2 and 127.0.0.3")
 
 
 @pytest.fixture
@@ -74,6 +77,7 @@ def test_change_password_refused_by_terminal(sim, monkeypatch):
     assert sim.password == GOOD
 
 
+@needs_loopback_range
 def test_network_static_and_dhcp(sim):
     with web.TerminalWeb("127.0.0.1", password=GOOD) as session:
         net = session.network()
@@ -109,6 +113,7 @@ def test_finger_settings_and_door(sim):
         assert session.device_info().fingerprint_algorithm == "ZKFinger VX10.0"
 
 
+@needs_loopback_range
 def test_switch_point_and_follow_new_address():
     """BEST terminal: switched to A&C PUSH (wiped), pointed at the server, then given a
     new static address: the server sees it calling from there."""
