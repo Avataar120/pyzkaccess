@@ -21,7 +21,7 @@ from homeassistant.helpers.event import async_call_later
 from pyzkaccess_native import DeviceError, DiscoveredDevice, ZKAccess, ZKError, discover, scan
 from pyzkaccess_native import web as zkweb
 
-from .const import (CONF_COPY_FROM, CONF_OPEN_SECONDS, CONF_POLL_INTERVAL, CONF_PROTOCOL, CONF_PUSH_PORT,
+from .const import (CONF_OPEN_SECONDS, CONF_POLL_INTERVAL, CONF_PROTOCOL, CONF_PUSH_PORT,
                     CONF_RTLOG_FORMAT, CONF_SERIAL, CONF_SYNC_CLOCK, CONF_WEB_PASSWORD, CONF_WEB_USER,
                     DEFAULT_OPEN_SECONDS, DEFAULT_POLL_INTERVAL, DEFAULT_PORT, DEFAULT_PUSH_PORT,
                     DEFAULT_RTLOG_FORMAT, DEFAULT_SYNC_CLOCK, DOMAIN, POLL_INTERVAL_MAX, POLL_INTERVAL_MIN,
@@ -46,7 +46,6 @@ CONF_DNS = "dns"
 NETWORK_KEEP = "keep"
 NETWORK_STATIC = "static"
 NETWORK_DHCP = "dhcp"
-COPY_NONE = "none"
 MANUAL = "manual"
 #: choices of the device list that are PUSH terminals: "push:<ip>" (found by its web page)
 PUSH_WEB = "push:"
@@ -679,33 +678,11 @@ class ZKAccessConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_push_copy()
 
     async def async_step_push_copy(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Copy the people of a reader already set up (fingerprints only between readers
-        using the same algorithm)."""
-        sources = [e for e in self.hass.config_entries.async_loaded_entries(DOMAIN)
-                   if getattr(e, "runtime_data", None) is not None and e.unique_id != self.unique_id]
-        if not sources:
-            return await self.async_step_push_done()
-        if user_input is not None:
-            choice = user_input[CONF_COPY_FROM]
-            self._push[CONF_COPY_FROM] = None if choice == COPY_NONE else choice
-            if self._reconfiguring():
-                # the copy runs when the entry starts again (same code as after a set-up)
-                entry = self._get_reconfigure_entry()
-                data = dict(entry.data)
-                if self._push[CONF_COPY_FROM]:
-                    data[CONF_COPY_FROM] = self._push[CONF_COPY_FROM]
-                return self.async_update_and_abort(entry, data=data)
-            return await self.async_step_push_done()
-        options = [SelectOptionDict(value=COPY_NONE, label=COPY_NONE)] + [
-            SelectOptionDict(value=e.entry_id, label=e.title) for e in sources]
-        algo = (self._push.get("finger") or {}).get("algorithm")
-        if algo is None and self._reconfiguring():
-            from .copy_people import algorithm
-            algo = algorithm(getattr(self._get_reconfigure_entry(), "runtime_data", None))
-        return self.async_show_form(step_id="push_copy", data_schema=vol.Schema({
-            vol.Required(CONF_COPY_FROM, default=COPY_NONE): SelectSelector(SelectSelectorConfig(
-                options=options, mode=SelectSelectorMode.LIST, translation_key=CONF_COPY_FROM))}),
-            description_placeholders={"algorithm": str(algo or "?")})
+        """0.7: nothing to copy. Home Assistant holds the people; a new reader is aligned on
+        them from the panel (Devices tab)."""
+        if self._reconfiguring():
+            return self._async_update_entry()
+        return await self.async_step_push_done()
 
     def _entry_data(self) -> dict[str, Any]:
         info = self._push_info
@@ -721,8 +698,6 @@ class ZKAccessConfigFlow(ConfigFlow, domain=DOMAIN):
         data = self._entry_data()
         if self._reconfiguring():
             return self._async_update_entry()
-        if self._push.get(CONF_COPY_FROM):
-            data[CONF_COPY_FROM] = self._push[CONF_COPY_FROM]
         await self.async_set_unique_id(info.serial_number, raise_on_progress=False)
         self._abort_if_unique_id_configured(updates=data)
         return self.async_create_entry(title=(info.device_name or "").strip() or f"ZKTeco {info.serial_number}",
@@ -772,8 +747,7 @@ class ZKAccessConfigFlow(ConfigFlow, domain=DOMAIN):
         self._push_info = zkweb.WebDeviceInfo(entry.data[CONF_HOST], serial_number=entry.data[CONF_SERIAL],
                                               protocol=zkweb.PROTOCOL_PUSH, device_type=zkweb.DEVICE_AC_PUSH)
         return self.async_show_menu(step_id="push_menu",
-                                    menu_options=["push_settings", "push_network", "push_password", "push_copy",
-                                                  "push_login"],
+                                    menu_options=["push_settings", "push_network", "push_password", "push_login"],
                                     description_placeholders={"host": self._push[CONF_HOST]})
 
     # ------------------------------------------------- new address, new password

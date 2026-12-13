@@ -6,6 +6,8 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from pyzkaccess_native import Template, ZKAccess
 
 from custom_components.zkaccess_native.const import DOMAIN, EVENT_ACCESS
+from custom_components.zkaccess_native.installation import installation
+from conftest import remigrate
 
 
 @pytest.fixture
@@ -78,6 +80,7 @@ async def test_people_categories_and_events(hass: HomeAssistant, emulator, setup
 
 async def test_enrollment_unassigned_and_fingers(hass: HomeAssistant, emulator, setup):
     entry, call = setup
+    inst = installation(hass)
     await call("categories/save", categories={"0": {"type": "open", "name": "Open", "relay": True},
                                               "8": {"type": "custom", "name": "Garage", "relay": False}})
     await call("person/save", person=12, name="Bob")
@@ -87,36 +90,37 @@ async def test_enrollment_unassigned_and_fingers(hass: HomeAssistant, emulator, 
     with ZKAccess("127.0.0.1", emulator.port) as dev:
         dev.save_template(Template(user_id=128, finger_id=0, template=b"F" * 32))
     await poll(hass, entry)
+    await inst.async_pass(entry.entry_id)                 # written back at its physical number
     bob = (await call("state", refresh=True))["snapshot"]["persons"][0]
     garage = next(c for c in bob["categories"] if c["digit"] == 8)
-    assert garage["fingers"] == [{"finger_id": 0, "size": 32, "physical": 6}]
+    assert garage["fingers"] == [{"finger_id": 6, "size": 32, "physical": 6}]
+    assert inst.ref.data["quarantine"] == []
 
-    placed = await call("finger/update", user_id=128, finger_id=0, physical=7)  # rewrites FingerID on the device
+    placed = await call("finger/update", user_id=128, finger_id=6, physical=7)  # rewrites FingerID on the device
     assert placed == [128, 7]
     bob = (await call("state"))["snapshot"]["persons"][0]
     assert next(c for c in bob["categories"] if c["digit"] == 8)["fingers"][0] == {
         "finger_id": 7, "size": 32, "physical": 7}
     with ZKAccess("127.0.0.1", emulator.port) as dev:   # the device really moved the template to slot 7
         assert [t.finger_id for t in dev.get_templates(128)] == [7]
-    await call("finger/update", user_id=128, finger_id=7, physical=None)  # unplace (finger stays where it is)
-    bob = (await call("state"))["snapshot"]["persons"][0]
-    assert next(c for c in bob["categories"] if c["digit"] == 8)["fingers"][0]["physical"] is None
-    await call("finger/update", user_id=128, finger_id=7, physical=6)
 
-    moved = await call("finger/update", user_id=128, finger_id=6, digit=0)
-    assert moved == [120, 0]
+    moved = await call("finger/update", user_id=128, finger_id=7, digit=0)
+    assert moved == [120, 7]
     bob = (await call("state"))["snapshot"]["persons"][0]
-    assert next(c for c in bob["categories"] if c["digit"] == 0)["fingers"][0]["physical"] == 6
+    assert next(c for c in bob["categories"] if c["digit"] == 0)["fingers"][0]["physical"] == 7
 
     with ZKAccess("127.0.0.1", emulator.port) as dev:      # a user created on the keypad
         from pyzkaccess_native import User
         dev.save_user(User(user_id=6, name="", card_no=777))
-    state = await call("state", refresh=True)
-    assert [u["user_id"] for u in state["snapshot"]["unassigned"]] == [6]
-    assert await call("unassigned/assign", user_id=6, person=12, digit=8) == 128
-    state = await call("state", refresh=True)
-    assert state["snapshot"]["unassigned"] == []
-    garage = next(c for c in state["snapshot"]["persons"][0]["categories"] if c["digit"] == 8)
+    await call("state", refresh=True)
+    await inst.async_pass(entry.entry_id)
+    q = inst.ref.data["quarantine"]
+    assert [(x["kind"], x["card"]) for x in q] == [("card", 777)]     # to assign, off the reader
+    assert 6 not in [u["Pin"] for u in emulator.state.data["user"]]
+    inst.ref.quarantine_assign(q[0]["id"], 12, 8)
+    await inst.async_change(lambda ref: None)
+    garage = next(c for c in (await call("state", refresh=True))["snapshot"]["persons"][0]["categories"]
+                  if c["digit"] == 8)
     assert garage["card"] == 777
 
     await call("person/delete", person=12)
@@ -130,7 +134,7 @@ async def test_finger_place_renumbers_and_swaps(hass: HomeAssistant, emulator, s
     with ZKAccess("127.0.0.1", emulator.port) as dev:   # two fingers at keypad slots 0 and 1
         dev.save_template(Template(user_id=120, finger_id=0, template=b"A" * 32))
         dev.save_template(Template(user_id=120, finger_id=1, template=b"B" * 32))
-    await call("state", refresh=True)
+    await remigrate(hass, entry)
 
     def dev_slots():
         with ZKAccess("127.0.0.1", emulator.port) as dev:
@@ -254,7 +258,7 @@ async def test_identify_finger(hass: HomeAssistant, emulator, setup):
         dev.save_template(Template(user_id=120, finger_id=0, template=b"A" * 32))
         dev.save_template(Template(user_id=120, finger_id=1, template=b"B" * 32))
         dev.save_template(Template(user_id=128, finger_id=0, template=b"G" * 32))
-    await call("state", refresh=True)
+    await remigrate(hass, entry)
     events = async_capture_events(hass, EVENT_ACCESS)
     notices = []
     from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -414,9 +418,9 @@ async def test_category_switched_off_for_a_person(hass: HomeAssistant, emulator,
     with ZKAccess("127.0.0.1", emulator.port) as dev:
         from pyzkaccess_native import User
         for uid in (120, 128):
-            dev.save_user(User(user_id=uid, name="Bob"))
+            dev.save_user(User(user_id=uid, name="Bob", card_no=5000 + uid))
         dev.grant(120, 1, 1)
-    await call("state", refresh=True)
+    await remigrate(hass, entry)
     events = async_capture_events(hass, EVENT_ACCESS)
 
     def rights(uid):

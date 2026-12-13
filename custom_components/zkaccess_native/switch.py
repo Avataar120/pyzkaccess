@@ -1,8 +1,11 @@
 """One switch per person: access enabled / disabled (the panel's "Access enabled" toggle).
 
-Off removes all the person's rights on the device (remembered) and Home Assistant treats
-their credentials as denied; on puts the rights back. Usable in automations (schedules),
+Off removes all the person's rights (remembered) and Home Assistant treats their
+credentials as denied; on puts the rights back. Usable in automations (schedules),
 dashboards and voice assistants.
+
+0.7: the switch acts on the installation's reference, so on every reader; each reader keeps
+its own switch (same state) so the entity ids used in automations do not change.
 """
 from __future__ import annotations
 
@@ -16,6 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import ZKConfigEntry
 from .coordinator import ZKCoordinator, signal_changed
 from .entity import ZKEntity
+from .installation import SIGNAL_INSTALLATION, installation
 
 # Entities one device action at a time (device access is serialized by the coordinator anyway).
 PARALLEL_UPDATES = 1
@@ -28,14 +32,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ZKConfigEntry,
 
     @callback
     def add_new(_extra: Any = None) -> None:
-        persons = (coord.snapshot or {}).get("persons", [])
-        new = [p["num"] for p in persons if p["num"] not in known]
+        ref = installation(hass).ref
+        if ref is not None:
+            nums = [int(n) for n in ref.persons]
+        else:
+            nums = [p["num"] for p in (coord.snapshot or {}).get("persons", [])]
+        new = [n for n in nums if n not in known]
         if new:
             known.update(new)
             add([ZKPersonAccess(coord, num) for num in new])
 
     add_new()
     entry.async_on_unload(async_dispatcher_connect(hass, signal_changed(entry.entry_id), add_new))
+    entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_INSTALLATION, add_new))
 
 
 #: Name prefix by Home Assistant language. The name is built here rather than from a
@@ -54,6 +63,10 @@ class ZKPersonAccess(ZKEntity, SwitchEntity):
         self._sync_name()
 
     def _person(self) -> dict[str, Any] | None:
+        ref = installation(self.coordinator.hass).ref
+        if ref is not None:
+            p = ref.persons.get(str(self.person))
+            return p and {"num": self.person, "name": p["name"], "enabled": p.get("enabled", True)}
         return next((p for p in (self.coordinator.snapshot or {}).get("persons", [])
                      if p["num"] == self.person), None)
 
@@ -76,11 +89,18 @@ class ZKPersonAccess(ZKEntity, SwitchEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         return {"person": self.person}
 
+    async def _set(self, enabled: bool) -> None:
+        inst = installation(self.hass)
+        if inst.ref is None:
+            await self.coordinator.async_run(self.coordinator.manager.person_enable, self.person, enabled)
+            return
+        await inst.async_change(lambda ref: ref.person_enable(self.person, enabled))
+
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self.coordinator.async_run(self.coordinator.manager.person_enable, self.person, True)
+        await self._set(True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self.coordinator.async_run(self.coordinator.manager.person_enable, self.person, False)
+        await self._set(False)
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -91,3 +111,4 @@ class ZKPersonAccess(ZKEntity, SwitchEntity):
             self.async_write_ha_state()
         self.async_on_remove(async_dispatcher_connect(
             self.hass, signal_changed(self.coordinator.config_entry.entry_id), changed))
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_INSTALLATION, changed))

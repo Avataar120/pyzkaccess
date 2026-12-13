@@ -74,6 +74,8 @@ async def test_second_card(hass: HomeAssistant, emulator, setup, hass_ws_client)
 
 async def test_no_second_card_for_person_99(hass: HomeAssistant, emulator, setup, hass_ws_client):  # noqa: F811
     entry, call = setup
+    await call("categories/save", categories={"0": {"type": "open", "name": "Open", "relay": True}})
+    assert await call("person/save", person=99, name="Zed") == 99
     ws = await hass_ws_client(hass)
     await ws.send_json({"id": 1, "type": f"{DOMAIN}/credential/set", "entry_id": entry.entry_id,
                         "person": 99, "digit": 0, "card": 4242, "slot": 1})

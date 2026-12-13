@@ -83,6 +83,8 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
         # Wall-clock seconds: device event times and Home Assistant times (phones) compare.
         self._repeat = RepeatDetector(store.data.get("second_window", DEFAULT_SECOND_WINDOW), clock=time.time)
         self.enrollment: Optional[dict[str, Any]] = None
+        #: an enrolled template is being added to the reference (see installation.py)
+        self.enrollment_collecting = False
         #: finger identification in progress (reader events are not published meanwhile)
         self.identify: Optional[dict[str, Any]] = None
         self._identify_restoring = False
@@ -206,10 +208,13 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
                 self.store.data["rtlog_format"] = detected
                 self.store.save()
         raw = None
-        if self._snapshot_at is None or time.monotonic() - self._snapshot_at > refresh:
+        enr = self.enrollment
+        uploaded_enroll = bool(enr and enr.get("temp") is not None and self.installation.ref is not None)
+        # During a PUSH enrolment the terminal's menu is open and it refuses queries: the
+        # upload of the finger is waited for, the tables are read afterwards.
+        if not uploaded_enroll and (self._snapshot_at is None or time.monotonic() - self._snapshot_at > refresh):
             raw = self.manager.read_raw()
             self._snapshot_at = time.monotonic()
-        enr = self.enrollment
         if raw is not None and enr and enr.get("temp") is not None:
             # The temporary UserID of a PUSH enrollment is not a user: no "new user" or
             # "disappeared" notification, not shown in the panel.
@@ -229,6 +234,14 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
         if enr.get("error"):
             return None
         temp = enr["temp"]
+        if self.installation.ref is not None and hasattr(self.client, "take_uploaded_templates"):
+            # 0.7: the terminal uploads the finger about 1 s after the enrolment, even while
+            # its menu is open (it then refuses queries): taken as it is, nothing to read
+            # back. The template enters the reference; the passes write it everywhere.
+            uploaded = [t for t in self.client.take_uploaded_templates(temp) if t.finger_id not in enr["baseline"]]
+            if uploaded:
+                enr["uploaded"] = uploaded[-1]
+                return uploaded[-1].finger_id
         new = next((t.finger_id for t in self.client.get_templates(temp, with_data=False)
                     if t.finger_id not in enr["baseline"]), None)
         seen = enr.get("seen")
@@ -336,11 +349,15 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
                     self._user_index[card["user_id"]] = who
         user_ids = {u["Pin"] for u in raw["users"]}
         known = self.store.data.get("known_user_ids")
-        if known is not None and self.store.data.get("notify_keypad", True):
+        legacy = self.installation.ref is None  # 0.7: the reference sync handles changes made on the reader
+        if legacy and known is not None and self.store.data.get("notify_keypad", True):
             for uid in sorted(user_ids - set(known)):
                 self._notify_new_user(uid)
         self.store.data["known_user_ids"] = sorted(user_ids)
-        self._check_lost_fingerprints(raw, known)
+        if legacy:
+            self._check_lost_fingerprints(raw, known)
+        elif device_changed and not first:
+            self.installation.reader_changed(self)
         self.store.save()
         async_dispatcher_send(self.hass, signal_changed(self.config_entry.entry_id))
         if device_changed and not first and self.store.data["backup"].get("on_change", True):
@@ -479,8 +496,12 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
             enr.update(state="done", finger_id=finger_id)
             self.enrollment = None
             self._snapshot_at = None
-            async_dispatcher_send(self.hass, signal_changed(self.config_entry.entry_id), {"enroll": enr})
-            self.mirror(split[0] if split else None)   # copy the new fingerprint to synced readers
+            # The panel gets plain data (the uploaded template stays here).
+            public = {k: v for k, v in enr.items() if k != "uploaded"}
+            async_dispatcher_send(self.hass, signal_changed(self.config_entry.entry_id), {"enroll": public})
+            if self.installation.ref is not None:
+                self.enrollment_collecting = True      # no pass before the template is in the reference
+                self.hass.async_create_task(self.installation.async_enrolled(self, dict(enr)))
         elif enr.get("error"):
             enr["state"] = "error"
             self.enrollment = None
@@ -712,32 +733,24 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
                 return [card["user_id"] for c in p["categories"] for card in c.get("cards") or [c]]
         return []
 
-    # ------------------------------------------------------------ reader sync
+    # ------------------------------------------------------------ reference sync
+    @property
+    def installation(self):
+        from .installation import installation
+        return installation(self.hass)
+
     @callback
     def mirror(self, person: Optional[int]) -> None:
-        """Mirror a person's state to the other synced readers (see sync.py). No-op when
-        sync is off, while applying a mirrored change (anti-loop), or for an unknown person."""
-        if person is None or self.syncing or not self.store.data.get("sync"):
-            return
-        from .sync import sync_person
-        self.hass.async_create_task(sync_person(self.hass, self, person))
+        """0.7: readers are written from the installation's reference (see installation.py)."""
 
     @callback
     def mirror_delete(self, person: Optional[int]) -> None:
-        """Propagate a person's deletion to the other synced readers."""
-        if person is None or self.syncing or not self.store.data.get("sync"):
-            return
-        from .sync import sync_delete_person
-        self.hass.async_create_task(sync_delete_person(self.hass, self, person))
+        """0.7: see :meth:`mirror`."""
 
     @callback
     def _on_reachable_again(self) -> None:
-        """A reader that stopped answering is back: pull the changes it may have missed
-        (merge reconcile) from an online synced peer."""
-        if self.syncing or not self.store.data.get("sync"):
-            return
-        from .sync import reconcile_on_reconnect
-        self.hass.async_create_task(reconcile_on_reconnect(self.hass, self))
+        """A reader that stopped answering is back: write what it missed."""
+        self.installation.reader_changed(self)
 
     async def async_backup(self, reason: str) -> Optional[str]:
         if self.store.data.get("identify_pending") or self.manager.journal.exists():
@@ -803,5 +816,6 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
                 await self._async_identify_restore()
             except Exception:  # noqa: BLE001 - retried at the next start
                 _LOGGER.exception("Identification: restore at shutdown failed")
+        await self.installation.async_unregister(self)
         await super().async_shutdown()
         await self.hass.async_add_executor_job(self.client.disconnect)

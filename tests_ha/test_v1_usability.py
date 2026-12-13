@@ -13,6 +13,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from pyzkaccess_native import Template, User, ZKAccess
 
 from custom_components.zkaccess_native.const import DOMAIN, EVENT_ACCESS
+from conftest import remigrate
 
 
 @pytest.fixture
@@ -20,19 +21,19 @@ async def entry(hass: HomeAssistant, emulator):
     e = MockConfigEntry(domain=DOMAIN, unique_id="EMU0000000001", title="Front door",
                         data={CONF_HOST: "127.0.0.1", CONF_PORT: emulator.port, CONF_PASSWORD: ""})
     e.add_to_hass(hass)
-    with ZKAccess("127.0.0.1", emulator.port) as dev:
-        for uid in (120, 128):
-            dev.save_user(User(user_id=uid, name="Bob"))
-        dev.grant(120, 1, 1)
-        dev.save_template(Template(user_id=120, finger_id=0, template=b"A" * 32))
     assert await hass.config_entries.async_setup(e.entry_id)
     await hass.async_block_till_done()
     coord = e.runtime_data
     await coord.async_run(coord.manager.categories_save,
                           {"0": {"type": "open", "name": "Open", "relay": True},
                            "8": {"type": "custom", "name": "Garage", "relay": False}}, 5.0)
-    await coord.async_refresh_snapshot(silent=True)
-    await hass.async_block_till_done()
+    with ZKAccess("127.0.0.1", emulator.port) as dev:
+        for uid in (120, 128):
+            dev.save_user(User(user_id=uid, name="Bob"))
+        dev.grant(120, 1, 1)
+        dev.save_template(Template(user_id=120, finger_id=0, template=b"A" * 32))
+        dev.save_template(Template(user_id=128, finger_id=0, template=b"G" * 32))
+    await remigrate(hass, e)                                  # the reference, with these categories
     yield e
     await hass.async_block_till_done()                        # a reauth / reconfigure reloads the entry
     if e.state is config_entries.ConfigEntryState.LOADED:
@@ -152,10 +153,7 @@ async def test_door_entities_enabled_with_sensor(hass: HomeAssistant, emulator, 
 
 async def test_method_deduced_for_refusal_without_rights(hass: HomeAssistant, emulator, entry):
     from pytest_homeassistant_custom_component.common import async_capture_events
-    with ZKAccess("127.0.0.1", emulator.port) as dev:
-        dev.save_template(Template(user_id=128, finger_id=0, template=b"G" * 32))
-    coord = entry.runtime_data
-    await coord.async_refresh_snapshot(silent=True)
+    coord = entry.runtime_data                                # 128: a fingerprint, no card
     events = async_capture_events(hass, EVENT_ACCESS)
     emulator.state.push_event(23, user_id=128, verify=0)    # MA500: no verify mode for event 23
     await coord.async_refresh()

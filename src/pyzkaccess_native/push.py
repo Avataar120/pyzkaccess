@@ -22,6 +22,7 @@ Example::
 from __future__ import annotations
 
 import base64
+import contextlib
 import binascii
 import hashlib
 import logging
@@ -34,13 +35,14 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Deque, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Deque, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import parse_qs, urlsplit
 
 from . import codec, redact
 from .client import INFO_PARAMS, ControlOperation, DeviceInfo, DoorSettings, ZKAccess, _int_or_none
 from .codec import Field, Row, Table
 from .errors import DeviceError, ProtocolError, SafetyError, ZKConnectionError
+from .models import Template, User
 from .events import AccessEvent, DoorStatus, RTLogRecord, _enum, EventType, VerifyMode, InOutState, DoorSensor
 
 _LOG = logging.getLogger(__name__)
@@ -56,6 +58,8 @@ DEFAULT_COMMAND_TIMEOUT = 30.0
 MAX_COMMANDS_PER_POLL = 40
 #: Real-time records kept while nobody calls :meth:`ZKPush.poll`.
 MAX_BUFFERED_RECORDS = 1000
+#: Fingerprint lines uploaded by the terminal kept until taken.
+MAX_UPLOADED_LINES = 50
 
 # ---------------------------------------------------------------------- tables
 #: Tables as seen by callers (PullSDK names and field names), and the name the
@@ -144,6 +148,8 @@ class _Command:
     done: threading.Event = field(default_factory=threading.Event)
     sent: bool = False
     result: Optional[int] = None
+    #: the terminal was detached before answering
+    aborted: bool = False
     #: rows posted to /iclock/querydata for this command (raw lines)
     lines: List[str] = field(default_factory=list)
 
@@ -171,6 +177,11 @@ class PushChannel:
         #: polls seen (monotonic times), to measure the polling interval
         self._polls: Deque[float] = deque(maxlen=8)
         self.on_activity: Optional[Callable[[str], None]] = None
+        #: set by :meth:`abort` (terminal detached)
+        self.closed = False
+        #: lines of fingerprint tables uploaded by the terminal (enrolment at the keypad),
+        #: read with :meth:`ZKPush.take_uploaded_templates`
+        self._uploads: Deque[str] = deque(maxlen=MAX_UPLOADED_LINES)
 
     # -- terminal side (called by the server)
     def seen(self, ip: str) -> None:
@@ -209,6 +220,19 @@ class PushChannel:
         if self.on_activity:
             self.on_activity("event")
 
+    def uploaded(self, lines: Iterable[str]) -> None:
+        with self._lock:
+            self._uploads.extend(l for l in lines if l.strip())
+
+    def take_uploads(self, keep: Callable[[str], bool]) -> List[str]:
+        """Remove and return the uploaded lines for which ``keep`` is true."""
+        with self._lock:
+            out = [l for l in self._uploads if keep(l)]
+            rest = [l for l in self._uploads if not keep(l)]
+            self._uploads.clear()
+            self._uploads.extend(rest)
+            return out
+
     def table_changed(self, table: str) -> None:
         self.changed.set()
         if self.on_activity:
@@ -217,7 +241,22 @@ class PushChannel:
     # -- client side
     def submit(self, cmd: _Command) -> None:
         with self._lock:
+            if self.closed:
+                cmd.aborted = True
+                cmd.done.set()
+                return
             self._queue.append(cmd)
+
+    def abort(self) -> None:
+        """The terminal is no longer served: whoever waits for an answer stops at once."""
+        with self._lock:
+            self.closed = True
+            pending = list(self._queue) + list(self._waiting.values())
+            self._queue.clear()
+            self._waiting.clear()
+        for cmd in pending:
+            cmd.aborted = True
+            cmd.done.set()
 
     def cancel(self, cmd: _Command) -> None:
         with self._lock:
@@ -317,7 +356,9 @@ class PushServer:
 
     def detach(self, serial: str) -> None:
         with self._lock:
-            self._channels.pop(serial, None)
+            ch = self._channels.pop(serial, None)
+        if ch is not None:
+            ch.abort()
 
     def channel(self, serial: str) -> Optional[PushChannel]:
         with self._lock:
@@ -497,6 +538,8 @@ class _Handler(BaseHTTPRequestHandler):
                 ch.options.update(parse_kv_line(body.strip(), ","))
             elif table == "tabledata":
                 name = q.get("tablename", "")
+                if name in ("templatev10", "biodata"):
+                    ch.uploaded(body.splitlines())
                 ch.table_changed(name)
                 return f"{name}={q.get('count', '0')}"
             return "OK"
@@ -570,6 +613,8 @@ class ZKPush(ZKAccess):
         self.server = server
         self.channel = server.attach(serial)
         self.command_timeout = timeout
+        #: writes queued by :meth:`batch`, answered together
+        self._batch: Optional[List[_Command]] = None
         self.connect_timeout = 15.0
         self._tables = {name: Table(name, i + 1, [Field(f, t, j + 1) for j, (f, t, _w) in enumerate(cols)])
                         for i, (name, cols) in enumerate(_TABLES.items())}
@@ -611,11 +656,70 @@ class ZKPush(ZKAccess):
         self.server.detach(self.serial)
 
     # ----------------------------------------------------------------- commands
-    def _run(self, text: str, timeout: Optional[float] = None) -> _Command:
+    @contextlib.contextmanager
+    def batch(self) -> Iterator[None]:
+        """Queue the writes made inside the block (``DATA UPDATE`` / ``DATA DELETE``) without
+        waiting for each answer: the terminal fetches up to 40 commands per poll, so a
+        dozen writes take one poll instead of one each. They run in order; the answers are
+        checked when the block ends (the first refusal is raised then). A read inside the
+        block first waits for the writes queued before it."""
+        with self._lock:
+            if self._batch is not None:          # nested: part of the outer batch
+                yield
+                return
+            self._batch = []
+            try:
+                yield
+            except BaseException:
+                self._flush(raise_errors=False)
+                raise
+            self._flush()
+
+    def _flush(self, raise_errors: bool = True) -> None:
+        pending, self._batch = self._batch or [], None
+        if not pending:
+            return
+        deadline = time.monotonic() + self.command_timeout + len(pending) * 0.05
+        for c in pending:
+            if not c.done.wait(max(0.0, deadline - time.monotonic())) or c.aborted:
+                for other in pending:
+                    self.channel.cancel(other)
+                if raise_errors:
+                    raise ZKConnectionError(f"PUSH terminal {self.serial}: no answer to command {c.id}")
+                return
+        self.last_reply = pending[-1].result
+        if raise_errors:
+            for c in pending:
+                self._check(c)
+
+    def _queued(self, text: str) -> Optional[_Command]:
+        """Inside :meth:`batch`: queue a write and return a placeholder answered "OK"; a
+        read first waits for the queued writes. Outside: None."""
+        if self._batch is None:
+            return None
+        if not text.startswith(("DATA UPDATE ", "DATA DELETE ")):
+            pending = self._batch
+            self._flush()
+            self._batch = []
+            del pending
+            return None
         cmd = _Command(self.server.new_command_id(), text)
         self.channel.submit(cmd)
-        if not cmd.done.wait(timeout or self.command_timeout):
+        self._batch.append(cmd)
+        placeholder = _Command(cmd.id, text, result=0)
+        placeholder.done.set()
+        return placeholder
+
+    def _run(self, text: str, timeout: Optional[float] = None) -> _Command:
+        queued = self._queued(text)
+        if queued is not None:
+            return queued
+        cmd = _Command(self.server.new_command_id(), text)
+        self.channel.submit(cmd)
+        if not cmd.done.wait(timeout or self.command_timeout) or cmd.aborted:
             self.channel.cancel(cmd)
+            if cmd.aborted:
+                raise ZKConnectionError(f"PUSH terminal {self.serial} is no longer served")
             if not self.connected:
                 raise ZKConnectionError(f"PUSH terminal {self.serial} is offline")
             raise ZKConnectionError(f"PUSH terminal {self.serial}: no answer to command {cmd.id} "
@@ -631,12 +735,14 @@ class ZKPush(ZKAccess):
     def run_many(self, texts: Sequence[str], timeout: Optional[float] = None) -> List[int]:
         """Queue several commands at once (the terminal fetches them in one poll) and
         wait for all. Returns the codes; raises on the first error."""
+        if self._batch is not None and all(t.startswith(("DATA UPDATE ", "DATA DELETE ")) for t in texts):
+            return [self._run(t).result or 0 for t in texts]
         cmds = [_Command(self.server.new_command_id(), t) for t in texts]
         for c in cmds:
             self.channel.submit(c)
         deadline = time.monotonic() + (timeout or self.command_timeout) + len(cmds) * 0.05
         for c in cmds:
-            if not c.done.wait(max(0.0, deadline - time.monotonic())):
+            if not c.done.wait(max(0.0, deadline - time.monotonic())) or c.aborted:
                 for other in cmds:
                     self.channel.cancel(other)
                 raise ZKConnectionError(f"PUSH terminal {self.serial}: no answer to command {c.id}")
@@ -776,6 +882,23 @@ class ZKPush(ZKAccess):
                 _LOG.debug("%s:   %s %s", self.serial, name, {k: redact.log_value(k, v) for k, v in row.items()})
         return rows
 
+    def take_uploaded_templates(self, user_id: int) -> List[Template]:
+        """Fingerprints of ``user_id`` the terminal uploaded by itself (enrolment at the
+        keypad: about 1 s after it, even while its menu is open and it refuses queries).
+        Each upload is returned once."""
+        wire = self._wire_table("templatev10")
+
+        def mine(line: str) -> bool:
+            row = self._decode("templatev10", wire, line)
+            return row is not None and str(row.get("Pin")) == str(user_id)
+        out = []
+        for line in self.channel.take_uploads(mine):
+            row = self._decode("templatev10", wire, line)
+            if row and row.get("Template"):
+                out.append(Template(user_id=int(row["Pin"]), finger_id=int(row.get("FingerID") or 0),
+                                    template=bytes(row["Template"])))
+        return out
+
     def _decode(self, name: str, wire: str, line: str) -> Optional[Row]:
         head, _, rest = line.partition(" ")
         if head != wire or not rest:
@@ -873,7 +996,23 @@ class ZKPush(ZKAccess):
                 return _int_or_none(kv[wire]) or 0
         return 0
 
-    # -- templates: bound to the UserID, no internal slot to keep in step
+    # -- users and templates: bound to the UserID, no internal slot to keep in step
+    def save_user(self, user: User, merge: bool = True) -> User:
+        """A new record (``merge=False``) is written as it is: nothing to read first (each
+        read costs a round trip to the terminal)."""
+        if merge:
+            return super().save_user(user, merge)
+        with self._lock:
+            self.write_records("user", [self._known("user", user.to_row())])
+        return user
+
+    def save_template(self, template: Template, check_slot: bool = True) -> None:
+        """Written as it is: templates are bound to the UserID (no slot to check)."""
+        row = template.to_row()
+        row.pop("UID", None)
+        with self._lock:
+            self.write_records("templatev10", [self._known("templatev10", row)])
+
     def rebind_templates(self, user_id: int, slot: int) -> int:
         return 0
 

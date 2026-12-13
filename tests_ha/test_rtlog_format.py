@@ -63,7 +63,9 @@ async def test_c3_panel_text_user_ids(hass: HomeAssistant, socket_enabled, caplo
         coord = entry.runtime_data
         assert coord.last_update_success
         assert coord.client.detected_rtlog_format == 36
-        assert {u["user_id"] for u in coord.snapshot["unassigned"]} == {2, 3}
+        from custom_components.zkaccess_native.installation import installation
+        quarantine = installation(hass).ref.data["quarantine"]      # outside the numbering: to assign
+        assert {(q["user_id"], q.get("card")) for q in quarantine} == {(2, 8000001), (3, 8000002)}
         assert "not plain numbers are ignored: A12" in caplog.text
 
         events = async_capture_events(hass, EVENT_ACCESS)

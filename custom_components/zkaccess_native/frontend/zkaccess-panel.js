@@ -139,6 +139,35 @@ const I18N = {
     identify_wrong_person: "This finger belongs to {name} ({finger}). Identification stopped.", identify_wrong_person_any: "This finger belongs to {name}. Identification stopped.", identify_current: "Current finger: <b style=\"font-weight:500\">{finger}</b>", finger_unassigned: "not assigned", identify_category: "Category: <b style=\"font-weight:500\">{c}</b>",
     identify_next: "Identify another finger", identify_timeout: "No finger within 60 s.", identify_cancelled: "Identification cancelled.",
     identify_error: "Identification failed: {e}",
+    tab_assign: "To assign", tab_devices: "Devices",
+    st_ok: "Up to date", st_pending: "Being written", st_isolated: "Reader isolated", st_new: "Reader not aligned yet",
+    st_missing_format: "Not enrolled in this reader's format", st_none: "Reader without fingerprints",
+    alert_isolated: "{n} reader(s) isolated: nothing is written to them until they are aligned on Home Assistant (Devices tab).",
+    alert_missing: "{n} finger(s) are not known in every format (ZKFinger V10 / V13): enroll them once on a reader of the missing format.",
+    alert_assign: "{n} item(s) were added on a reader without a request from Home Assistant: assign them or delete them.",
+    alert_unplaced: "{n} finger(s) to specify: tell which finger each one is.",
+    see: "See", readers_ok: "{a}/{n} readers up to date",
+    act_sync: "Syncing: {r}", act_check: "Checking: {r}", act_enrollment: "Enrollment: {r}",
+    act_identification: "Identification: {r}", act_journal: "Putting back: {r}",
+    reader_for_enroll: "Reader to enroll on", reader_for_identify: "Reader to place the finger on", reader_unavailable: "not available ({r})",
+    enroll_spread: "Fingerprint saved in Home Assistant: sending it to the readers…",
+    enroll_spread_done: "Fingerprint on every reader of its format.",
+    formats: "Formats", format_v: "ZKFinger V{v}", on_readers: "On the readers",
+    delete_format: "Delete the V{v} template only",
+    to_assign_title: "To assign", to_assign_help: "Found on a reader without a request from Home Assistant (enrolled or typed on the reader's own menu). Already removed from the readers: assign each one to a person, or delete it.",
+    nothing_to_assign: "Nothing to assign.",
+    kind_finger: "Fingerprint", kind_card: "Card", kind_code: "Keypad code", found_on: "Found on {r} · UserID {u} · {t}",
+    assign_to: "Assign to…", assign_item: "Assign: {k}", which_finger: "Which finger is it?",
+    devices_title: "Readers", device_state: "State", algorithm: "Fingerprints", no_fp: "none",
+    align: "Align on Home Assistant", align_title: "Align {r}",
+    align_help: "The reader is rewritten to hold exactly what Home Assistant holds. What it holds that Home Assistant does not know (fingers, cards, codes) is put “to assign” first, nothing is lost.",
+    aligned_ok: "Reader aligned ({w} writes, {q} item(s) to assign).",
+    gaps: "Differences: {g}", divergence: "Why: {d}", offline: "Offline", last_check: "Last check {t}",
+    device_settings: "Reader settings", install_settings: "Installation settings",
+    install_help: "These settings apply to every reader. People, fingerprints, cards and codes are kept by Home Assistant and written to every reader.",
+    notify_assign: "Notify when something is added on a reader without a request",
+    numbering_locked: "The numbering can only be changed while there is nobody.",
+    finger_to_specify: "Finger to specify", ref_backups: "The people and fingerprints are kept by Home Assistant (included in its backups). The device backups below are copies of one reader.",
   },
   fr: {
     title: "Contrôle d'accès", device: "Appareil", connected: "Connecté", disconnected: "Déconnecté",
@@ -264,6 +293,35 @@ const I18N = {
     identify_wrong_person: "Ce doigt appartient à {name} ({finger}). Identification arrêtée.", identify_wrong_person_any: "Ce doigt appartient à {name}. Identification arrêtée.", identify_current: "Doigt actuel : <b style=\"font-weight:500\">{finger}</b>", finger_unassigned: "non attribué", identify_category: "Catégorie : <b style=\"font-weight:500\">{c}</b>",
     identify_next: "Identifier un autre doigt", identify_timeout: "Aucun doigt en 60 s.", identify_cancelled: "Identification annulée.",
     identify_error: "Échec de l'identification : {e}",
+    tab_assign: "À affecter", tab_devices: "Appareils",
+    st_ok: "À jour", st_pending: "En cours d'écriture", st_isolated: "Lecteur isolé", st_new: "Lecteur pas encore aligné",
+    st_missing_format: "Pas enregistrée dans le format de ce lecteur", st_none: "Lecteur sans empreintes",
+    alert_isolated: "{n} lecteur(s) isolé(s) : rien ne leur est écrit tant qu'ils ne sont pas alignés sur Home Assistant (onglet Appareils).",
+    alert_missing: "{n} doigt(s) ne sont pas connus dans tous les formats (ZKFinger V10 / V13) : enregistrez-les une fois sur un lecteur du format manquant.",
+    alert_assign: "{n} élément(s) ajouté(s) sur un lecteur sans demande de Home Assistant : affectez-les ou supprimez-les.",
+    alert_unplaced: "{n} doigt(s) à préciser : indiquez de quel doigt il s'agit.",
+    see: "Voir", readers_ok: "{a}/{n} lecteurs à jour",
+    act_sync: "Synchronisation : {r}", act_check: "Vérification : {r}", act_enrollment: "Enregistrement : {r}",
+    act_identification: "Identification : {r}", act_journal: "Remise en place : {r}",
+    reader_for_enroll: "Lecteur sur lequel enregistrer", reader_for_identify: "Lecteur sur lequel poser le doigt", reader_unavailable: "indisponible ({r})",
+    enroll_spread: "Empreinte enregistrée dans Home Assistant : envoi aux lecteurs…",
+    enroll_spread_done: "Empreinte présente sur tous les lecteurs de son format.",
+    formats: "Formats", format_v: "ZKFinger V{v}", on_readers: "Sur les lecteurs",
+    delete_format: "Supprimer seulement le modèle V{v}",
+    to_assign_title: "À affecter", to_assign_help: "Trouvés sur un lecteur sans demande de Home Assistant (enregistrés ou tapés dans le menu du lecteur). Déjà retirés des lecteurs : affectez chacun à une personne, ou supprimez-le.",
+    nothing_to_assign: "Rien à affecter.",
+    kind_finger: "Empreinte", kind_card: "Carte", kind_code: "Code clavier", found_on: "Trouvé sur {r} · UserID {u} · {t}",
+    assign_to: "Affecter à…", assign_item: "Affecter : {k}", which_finger: "De quel doigt s'agit-il ?",
+    devices_title: "Lecteurs", device_state: "État", algorithm: "Empreintes", no_fp: "aucune",
+    align: "Aligner sur Home Assistant", align_title: "Aligner {r}",
+    align_help: "Le lecteur est réécrit pour contenir exactement ce que contient Home Assistant. Ce qu'il contient et que Home Assistant ne connaît pas (doigts, cartes, codes) est d'abord mis « à affecter » : rien n'est perdu.",
+    aligned_ok: "Lecteur aligné ({w} écritures, {q} élément(s) à affecter).",
+    gaps: "Écarts : {g}", divergence: "Raison : {d}", offline: "Hors ligne", last_check: "Dernière vérification {t}",
+    device_settings: "Réglages du lecteur", install_settings: "Réglages de l'installation",
+    install_help: "Ces réglages s'appliquent à tous les lecteurs. Les personnes, empreintes, cartes et codes sont tenus par Home Assistant et écrits dans tous les lecteurs.",
+    notify_assign: "Notifier quand quelque chose est ajouté sur un lecteur sans demande",
+    numbering_locked: "La numérotation ne peut être changée que lorsqu'il n'y a personne.",
+    finger_to_specify: "Doigt à préciser", ref_backups: "Les personnes et empreintes sont tenues par Home Assistant (incluses dans ses sauvegardes). Les sauvegardes ci-dessous sont des copies d'un lecteur.",
   },
 };
 
@@ -374,6 +432,14 @@ tr.off td { color: var(--zk-muted); } tr.off td .pill { opacity: .45; }
 .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--zk-accent); border-right-color: transparent;
   display: inline-block; animation: s 1s linear infinite; }
 @keyframes s { to { transform: rotate(360deg); } }
+.dots { display: inline-flex; gap: 3px; align-items: center; }
+.dot-s { width: 9px; height: 9px; border-radius: 50%; display: inline-block; border: 1.5px solid transparent; }
+.dot-s.ok { background: #12b76a; } .dot-s.pending { background: #f59e0b; } .dot-s.isolated, .dot-s.new { background: #98a2b3; }
+.dot-s.missing_format { background: transparent; border-color: #f59e0b; } .dot-s.none { display: none; }
+.alert { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; font-size: 14px;
+  background: color-mix(in srgb, #f59e0b 12%, var(--zk-card)); border: 1px solid color-mix(in srgb, #f59e0b 45%, transparent); }
+.alert.grey { background: color-mix(in srgb, #98a2b3 14%, var(--zk-card)); border-color: color-mix(in srgb, #98a2b3 50%, transparent); }
+.badge { background: #b42318; color: #fff; border-radius: 999px; font-size: 11px; padding: 1px 7px; margin-left: 4px; }
 :host([busy]) header::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
   background: linear-gradient(90deg, transparent, var(--zk-accent), transparent); background-size: 50% 100%;
   background-repeat: no-repeat; animation: zkbar 1s linear infinite; }
@@ -386,7 +452,7 @@ class ZkAccessPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._s = { view: "people", devices: [], entryId: null, state: null, history: [], filter: "all",
+    this._s = { view: "people", devices: [], entryId: null, state: null, ref: null, history: [], filter: "all",
       personFilter: "", readerFilter: "all", search: "", person: null, finger: null, modal: null, door: null, doorNo: 1, backups: [], loading: true };
     this._unsub = null;
   }
@@ -405,6 +471,7 @@ class ZkAccessPanel extends HTMLElement {
 
   disconnectedCallback() {
     if (this._unsub) { this._unsub.then((u) => u()).catch(() => {}); this._unsub = null; }
+    if (this._unsubRef) { this._unsubRef.then((u) => u()).catch(() => {}); this._unsubRef = null; }
   }
 
   connectedCallback() {
@@ -421,6 +488,25 @@ class ZkAccessPanel extends HTMLElement {
 
   ws(type, data = {}) {
     return this._hass.connection.sendMessagePromise({ type: `${DOMAIN}/${type}`, entry_id: this._s.entryId, ...data });
+  }
+
+  /** Installation API (the reference, every reader): ref/* commands, no entry_id. */
+  rws(type, data = {}) {
+    return this._hass.connection.sendMessagePromise({ type: `${DOMAIN}/ref/${type}`, ...data });
+  }
+
+  async rcall(type, data, okMessage) {
+    this.busy(1);
+    try {
+      const r = await this.rws(type, data);
+      if (okMessage) this.toast(okMessage);
+      return r;
+    } catch (e) {
+      this.toast(`${this.t("error")}: ${e.message || e.code || e}`, true);
+      throw e;
+    } finally {
+      this.busy(-1);
+    }
   }
 
   busy(delta) {
@@ -457,13 +543,32 @@ class ZkAccessPanel extends HTMLElement {
       { ...o, weekday: "short", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
   }
 
-  cats() { return this._s.state?.categories || {}; }
+  cats() { return this._s.ref?.settings?.categories || this._s.state?.categories || {}; }
   catName(d) { const c = this.cats()[String(d)]; return c ? c.name : `#${d}`; }
   color(d) { return PALETTE[Number(d) % PALETTE.length]; }
-  plain() { return this._s.state?.numbering === "plain"; }
-  persons() { return this._s.state?.snapshot?.persons || []; }
-  /** An access event of the reader shown (events without entry_id: older answers, one reader). */
-  mine(h) { return !h.entry_id || h.entry_id === this._s.entryId; }
+  plain() { return (this._s.ref?.settings?.numbering || this._s.state?.numbering) === "plain"; }
+  /** People of the reference (the same on every reader). */
+  persons() { return this._s.ref?.persons || []; }
+  readers() { return this._s.ref?.readers || []; }
+  readerName(id) { return this.readers().find((r) => r.entry_id === id)?.name || id; }
+  /** 0.7: every reader holds the same people, so every access event counts. */
+  mine(h) { return true; }
+  /** Phones are paired on one reader (its NFC tags): those of the device shown. */
+  phonesOf(num) { return (this._s.state?.snapshot?.persons || []).find((p) => p.num === num)?.phones || []; }
+  /** One dot per reader: the state of an item on each reader. */
+  dots(status) {
+    return `<span class="dots">${this.readers().map((r) => { const st = (status || {})[r.entry_id];
+      return st ? `<span class="dot-s ${st}" title="${esc(r.name)} : ${esc(this.t("st_" + st))}"></span>` : ""; }).join("")}</span>`;
+  }
+  /** Worst state of a person's items, per reader. */
+  personStatus(p) {
+    const order = ["ok", "none", "missing_format", "pending", "new", "isolated"], out = {};
+    const add = (status) => { for (const [eid, st] of Object.entries(status || {}))
+      if (order.indexOf(st) > order.indexOf(out[eid] ?? "ok")) out[eid] = st; else out[eid] ??= st; };
+    for (const c of p.categories) { add(c.status); add(c.code_status); for (const k of c.cards) add(k.status); }
+    for (const f of p.fingers) add(f.status);
+    return out;
+  }
   /** Name shown for an access: the reader's name first when several readers are set up. */
   who(h, name) { return h.reader && this._s.devices.length > 1 ? `${h.reader} · ${name}` : name; }
   findPerson(num) { return this.persons().find((p) => p.num === num); }
@@ -485,7 +590,7 @@ class ZkAccessPanel extends HTMLElement {
     this._s.loading = true; this.render();
     if (this._unsub) { this._unsub.then((u) => u()).catch(() => {}); this._unsub = null; }
     try {
-      this._s.state = await this.ws("state");
+      [this._s.ref, this._s.state] = await Promise.all([this.rws("state"), this.ws("state")]);
       // Every reader's history: the Activity tab shows one reader or all of them.
       this._s.history = await this.ws("history", { limit: 500, entry_id: "all" });
     } catch (e) { this.toast(`${this.t("error")}: ${e.message || e}`, true); }
@@ -497,6 +602,15 @@ class ZkAccessPanel extends HTMLElement {
   _subscribe() {
     this._unsub = this._hass.connection.subscribeMessage((msg) => this._onPush(msg),
       { type: `${DOMAIN}/subscribe`, entry_id: "all" });
+    if (!this._unsubRef) this._unsubRef = this._hass.connection.subscribeMessage(() => this._reloadRef(),
+      { type: `${DOMAIN}/ref/subscribe` });
+  }
+
+  _reloadRef() {
+    clearTimeout(this._refTimer);
+    this._refTimer = setTimeout(async () => {
+      try { this._s.ref = await this.rws("state"); this.render(); } catch (e) { /* offline */ }
+    }, 300);
   }
 
   async _onPush(msg) {
@@ -504,22 +618,22 @@ class ZkAccessPanel extends HTMLElement {
       this._s.history.unshift(msg.event);
       this._s.history.length = Math.min(this._s.history.length, 500);
       const m = this._s.modal;
-      if (m && m.kind === "card" && !m.card && msg.event.card && !msg.event.person && this.mine(msg.event)) {
+      if (m && m.kind === "card" && !m.card && msg.event.card && !msg.event.person) {
         m.card = msg.event.card; m.cardInput = String(msg.event.card);
       }
       this.render();
     } else if (msg.kind === "changed") {
-      if (msg.entry_id && msg.entry_id !== this._s.entryId) return;   // another reader
-      if (msg.enroll && this._s.modal?.kind === "enroll") {
-        this._s.modal.step = ["done", "error"].includes(msg.enroll.state) ? msg.enroll.state : "timeout";
-        this._s.modal.error = msg.enroll.error || null;
+      const m = this._s.modal;
+      // Enrollment: on the reader it was started on (not necessarily the one shown).
+      if (msg.enroll && m?.kind === "enroll" && msg.entry_id === m.entry) {
+        m.step = msg.enroll.state === "done" ? "spread" : msg.enroll.state === "error" ? "error" : "timeout";
+        m.error = msg.enroll.error || null;
+        this._reloadRef();
       }
-      if (msg.identify && this._s.modal?.kind === "identify") {
-        Object.assign(this._s.modal, { id: msg.identify });
-      }
-      if (msg.pair && this._s.modal?.kind === "pair") {
-        this._s.modal.step = msg.pair.state; this._s.modal.name = msg.pair.name;
-      }
+      // Identification: on the reader it was started on (not necessarily the one shown).
+      if (msg.identify && m?.kind === "identify" && msg.entry_id === m.entry) Object.assign(m, { id: msg.identify });
+      if (msg.entry_id && msg.entry_id !== this._s.entryId) { this.render(); return; }   // another reader
+      if (msg.pair && m?.kind === "pair") { m.step = msg.pair.state; m.name = msg.pair.name; }
       clearTimeout(this._reloadTimer);
       this._reloadTimer = setTimeout(async () => {
         try { this._s.state = await this.ws("state"); this.render(); } catch (e) { /* offline */ }
@@ -529,132 +643,152 @@ class ZkAccessPanel extends HTMLElement {
 
   async refresh() {
     this.busy(1);
-    try { this._s.state = await this.ws("state"); } finally { this.busy(-1); }
+    try { [this._s.ref, this._s.state] = await Promise.all([this.rws("state"), this.ws("state")]); } finally { this.busy(-1); }
     this.render(false);
   }
 
-  // ------------------------------------------------------------------ actions
   async act(a, el) {
     const s = this._s, d = el.dataset;
     switch (a) {
       case "tab": s.view = d.v; s.person = null; s.finger = null;
-        if (d.v === "door") this.loadDoor(); if (d.v === "settings") { this.loadBackups(); this.loadTags(); this.loadDoor(); this.loadResponse(); } break;
-      case "device": s.entryId = el.value; s.person = null; await this._loadDevice(); return;
+        if (d.v === "devices") { this.loadDoor(); this.loadBackups(); this.loadTags(); this.loadResponse(); } break;
+      case "device": {
+        s.entryId = d.e || el.value; s.door = null;
+        try { s.state = await this.ws("state"); } catch (e) { this.toast(`${this.t("error")}: ${e.message || e}`, true); }
+        this.loadDoor(); this.loadBackups(); this.loadResponse(); break;
+      }
       case "open-person": s.person = Number(d.p); s.finger = null; s.view = "people"; break;
       case "back": s.person = null; s.finger = null; break;
       case "new-person": s.modal = { kind: "person", name: "", num: "" }; break;
       case "save-new-person": {
         const name = this.val("np-name"), num = this.val("np-num");
-        const p = await this.call("person/save", { name, person: num ? Number(num) : null });
-        s.modal = null; await this.refresh(); s.person = p; break;
+        const r = await this.rcall("person/save", { name, person: num ? Number(num) : null });
+        s.modal = null; await this.refresh(); s.person = r.person; break;
       }
-      case "toggle-person": await this.call("person/enable", { person: Number(d.p), enabled: el.checked }); await this.refresh(); return;
-      case "toggle-cat": await this.call("person/category_enable", { person: Number(d.p), digit: Number(d.d), enabled: el.checked }); await this.refresh(); return;
+      case "toggle-person": await this.rcall("person/enable", { person: Number(d.p), enabled: el.checked }); await this.refresh(); return;
+      case "toggle-cat": await this.rcall("person/category_enable", { person: Number(d.p), digit: Number(d.d), enabled: el.checked }); await this.refresh(); return;
       case "save-identity": {
-        await this.call("person/save", { person: s.person, name: this.val("id-name"), ha_person: this.val("id-ha") || null }, this.t("saved"));
+        await this.rcall("person/save", { person: s.person, name: this.val("id-name"), ha_person: this.val("id-ha") || null }, this.t("saved"));
         await this.refresh(); return;
       }
       case "delete-person": s.modal = { kind: "confirm", text: this.t("confirm_delete_person", { name: esc(this.findPerson(s.person)?.name || s.person) }),
-        then: async () => { await this.call("person/delete", { person: s.person }); s.person = null; await this.refresh(); } }; break;
+        then: async () => { await this.rcall("person/delete", { person: s.person }); s.person = null; await this.refresh(); } }; break;
       case "finger": {
         const i = Number(d.i), f = this.fingerAt(i);
-        if (f) s.finger = { user_id: f.user_id, finger_id: f.finger_id, physical: i };
+        if (f) s.finger = { id: f.id, physical: i };
         else { s.finger = null; this.openEnroll(i); }
         break;
       }
+      case "finger-sel": s.finger = { id: d.fid, physical: null }; break;
       case "finger-cat": {
-        const f = s.finger; const r = await this.call("finger/update", { user_id: f.user_id, finger_id: f.finger_id, digit: Number(el.value) });
-        s.finger = { ...f, user_id: r[0], finger_id: r[1] }; await this.refresh(); return;
+        await this.rcall("finger/update", { person: s.person, finger_id: s.finger.id, digit: Number(el.value) }); await this.refresh(); return;
       }
       case "finger-place": {
-        const physical = el.value === "" ? null : Number(el.value);
-        const r = await this.call("finger/update", { user_id: Number(d.u), finger_id: Number(d.f), physical });
-        if (s.finger && s.finger.user_id === Number(d.u) && s.finger.finger_id === Number(d.f)) {
-          s.finger = physical == null ? null : { user_id: r[0], finger_id: r[1], physical };
-        }
-        await this.refresh(); return;
-      }
-      case "finger-move": {
-        await this.call("finger/update", { user_id: Number(d.u), finger_id: Number(d.f), digit: Number(el.value) });
-        await this.refresh(); return;
+        if (el.value === "") return;
+        const fid = d.fid ?? s.finger?.id;
+        await this.rcall("finger/update", { person: s.person, finger_id: fid, finger: Number(el.value) });
+        s.finger = { id: fid, physical: Number(el.value) }; await this.refresh(); return;
       }
       case "finger-delete": {
-        const u = Number(d.u ?? s.finger.user_id), f = Number(d.f ?? s.finger.finger_id);
-        s.modal = { kind: "confirm", text: this.t("delete_fingerprint") + " ?", then: async () => {
-          await this.call("finger/delete", { user_id: u, finger_id: f }); s.finger = null; await this.refresh(); } };
+        const fid = d.fid ?? s.finger?.id, v = d.v ? Number(d.v) : null;
+        s.modal = { kind: "confirm", text: (v ? this.t("delete_format", { v }) : this.t("delete_fingerprint")) + " ?", then: async () => {
+          await this.rcall("finger/delete", { person: s.person, finger_id: fid, ...(v ? { algorithm: v } : {}) });
+          if (!v) s.finger = null; await this.refresh(); } };
         break;
       }
       case "enroll-start": {
-        const m = s.modal; m.digit = Number(this.shadowRoot.querySelector("input[name=cat]:checked")?.value ?? 0);
-        const r = await this.call("enroll/start", { person: m.person, digit: m.digit, physical: m.physical });
+        const m = s.modal;
+        m.digit = Number(this.shadowRoot.querySelector("input[name=cat]:checked")?.value ?? 0);
+        m.entry = this.shadowRoot.querySelector("input[name=reader]:checked")?.value;
+        if (!m.entry) return;
+        const r = await this.call("enroll/start", { entry_id: m.entry, person: m.person, digit: m.digit, physical: m.physical });
         m.user_id = r.user_id; m.temp = r.temp ?? null; m.step = "wait"; break;
       }
-      case "enroll-cancel": if (s.modal?.step === "wait") await this.ws("enroll/cancel").catch(() => {}); s.modal = null; await this.refresh(); return;
+      case "enroll-cancel":
+        if (s.modal?.step === "wait") await this.ws("enroll/cancel", { entry_id: s.modal.entry }).catch(() => {});
+        s.modal = null; await this.refresh(); return;
       case "learn-card": s.modal = { kind: "card", person: d.p ? Number(d.p) : (s.person ?? this.persons()[0]?.num ?? null),
         digit: Number(d.d ?? 0), slot: d.s ?? "auto", card: d.card ? Number(d.card) : null, cardInput: d.card || "" }; break;
       case "card-save": {
-        // The typed number wins; otherwise the card presented on the reader.
+        // The typed number wins; otherwise the card presented on a reader.
         const m = s.modal, typed = Number(this.val("card-no").replace(/\D/g, "")), card = typed || m.card || 0;
         if (!(card > 0)) { this.toast(this.t("card_missing"), true); return; }
         const slot = this.val("card-slot");
-        await this.call("credential/set", { person: Number(this.val("card-person")), digit: Number(this.val("card-digit")), card,
+        await this.rcall("credential/set", { person: Number(this.val("card-person")), digit: Number(this.val("card-digit")), card,
           slot: slot === "auto" ? null : Number(slot) }, this.t("saved"));
         s.modal = null; await this.refresh(); break;
       }
-      case "card-remove": await this.call("credential/set", { person: Number(d.p), digit: Number(d.d), card: null, slot: Number(d.s ?? 0) }); await this.refresh(); return;
+      case "card-remove": await this.rcall("credential/set", { person: Number(d.p), digit: Number(d.d), card: null, slot: Number(d.s ?? 0) }); await this.refresh(); return;
       case "code-edit": s.modal = { kind: "code", person: Number(d.p), digit: Number(d.d) }; break;
       case "code-save": {
-        const m = s.modal; await this.call("credential/set", { person: m.person, digit: m.digit, code: this.val("code-val") }, this.t("saved"));
+        const m = s.modal; await this.rcall("credential/set", { person: m.person, digit: m.digit, code: this.val("code-val") }, this.t("saved"));
         s.modal = null; await this.refresh(); break;
       }
-      case "code-remove": await this.call("credential/set", { person: Number(d.p), digit: Number(d.d), code: null }); await this.refresh(); return;
-      case "assign": s.modal = { kind: "assign", user_id: Number(d.u) }; break;
+      case "code-remove": await this.rcall("credential/set", { person: Number(d.p), digit: Number(d.d), code: null }); await this.refresh(); return;
+      case "assign": s.modal = { kind: "assign", item: d.q }; break;
       case "assign-save": {
-        const m = s.modal; const existing = this.val("as-person"); const num = existing || this.val("as-new");
-        await this.call("unassigned/assign", { user_id: m.user_id, person: Number(num), digit: Number(this.val("as-digit") || 0) });
+        const m = s.modal, q = (s.ref?.quarantine || []).find((x) => x.id === m.item);
+        const data = { item: m.item, person: Number(this.val("as-person")), digit: Number(this.val("as-digit") || 0) };
+        if (!data.person) return;
+        if (q?.kind === "finger") { const v = this.val("as-finger"); if (v === "") { this.toast(this.t("which_finger"), true); return; } data.finger = Number(v); }
+        if (q?.kind === "card") data.slot = null;
+        await this.rcall("quarantine/assign", data, this.t("saved"));
         s.modal = null; await this.refresh(); break;
       }
-      case "user-delete": s.modal = { kind: "confirm", text: `${this.t("delete")} UserID ${d.u} ?`,
-        then: async () => { await this.call("user/delete", { user_id: Number(d.u) }); await this.refresh(); } }; break;
+      case "q-delete": s.modal = { kind: "confirm", text: `${this.t("delete")} ?`,
+        then: async () => { await this.rcall("quarantine/delete", { item: d.q }); await this.refresh(); } }; break;
+      case "align": s.modal = { kind: "confirm", text: `<b>${esc(this.t("align_title", { r: this.readerName(d.e) }))}</b><br><br>${esc(this.t("align_help"))}`,
+        ok: this.t("align"), then: async () => {
+          const r = await this.rcall("reader/align", { entry_id: d.e });
+          this.toast(this.t("aligned_ok", { w: r.writes, q: r.to_assign })); await this.refresh(); } }; break;
       case "confirm-ok": { const m = s.modal; s.modal = null; this.render(); await m.then(); break; }
       case "close-modal":
         if (s.modal?.kind === "identify") {
-          if (this.identifyActive(s.modal)) await this.ws("identify/cancel").catch(() => {});
+          if (this.identifyActive(s.modal)) await this.ws("identify/cancel", { entry_id: s.modal.entry }).catch(() => {});
           s.modal = null; await this.refresh(); return;
         }
         s.modal = null; break;
       case "identify-start": {
         const physical = d.i === undefined || d.i === "" ? null : Number(d.i);
         const person = s.person ?? null;
-        s.modal = { kind: "identify", person, physical, id: { state: "starting" } };
+        // The reader: chosen in this window (or in the enrollment window), or the only usable one.
+        const usable = this.readers().filter((r) => r.algorithm && r.online && !r.busy);
+        let entry = this.shadowRoot.querySelector("input[name=reader]:checked")?.value || d.e || null;
+        if (!entry && usable.length === 1) entry = usable[0].entry_id;
+        if (!entry) { s.modal = { kind: "identify", person, physical, entry: null, id: { state: "reader" } }; break; }
+        s.modal = { kind: "identify", person, physical, entry, id: { state: "starting" } };
         this.render();
-        try { s.modal.id = await this.ws("identify/start", { person, physical }); }
+        try { s.modal.id = await this.ws("identify/start", { entry_id: entry, person, physical }); }
         catch (e) { s.modal.id = { state: "error", error: e.message || String(e) }; }
         break;
       }
       case "identify-confirm": {
-        const r = s.modal.id; const v = this.val("idf-physical"); const physical = v === "" || v == null ? null : Number(v);
-        const dv = this.val("idf-digit"); const digit = dv === "" || dv == null ? r.digit : Number(dv);
-        if (digit != null && digit !== r.digit) {
-          // Another category: the fingerprint moves to that UserID (journaled and verified on the device).
-          await this.call("finger/update", { user_id: r.user_id, finger_id: r.finger_id, digit, physical });
-        } else if (physical !== (r.current_physical ?? null)) {
-          await this.call("finger/update", { user_id: r.user_id, finger_id: r.finger_id, physical });
+        const r = s.modal.id, f = this.refFinger(r, s.modal.entry);
+        const v = this.val("idf-physical"); const physical = v === "" || v == null ? null : Number(v);
+        const dv = this.val("idf-digit"); const digit = dv === "" || dv == null ? null : Number(dv);
+        if (f) {
+          const upd = {};
+          if (physical != null && physical !== f.finger) upd.finger = physical;
+          if (digit != null && digit !== f.digit) upd.digit = digit;
+          if (Object.keys(upd).length) await this.rcall("finger/update", { person: f.person, finger_id: f.id, ...upd });
         }
         s.modal = null; await this.refresh(); return;
       }
       case "identify-delete": {
-        const r = s.modal.id;
-        s.modal = { kind: "confirm", text: this.t("delete_fingerprint") + ` (UserID ${r.user_id} · ${r.finger_id}) ?`, then: async () => {
-          await this.call("finger/delete", { user_id: r.user_id, finger_id: r.finger_id }); s.finger = null; await this.refresh(); } };
+        const f = this.refFinger(s.modal.id, s.modal.entry);
+        if (!f) return;
+        s.modal = { kind: "confirm", text: this.t("delete_fingerprint") + " ?", then: async () => {
+          await this.rcall("finger/delete", { person: f.person, finger_id: f.id }); s.finger = null; await this.refresh(); } };
         break;
       }
       case "reload": {
         this.busy(1);
-        try { s.state = await this.ws("state", { refresh: true }); s.history = await this.ws("history", { limit: 500, entry_id: "all" }); }
-        catch (e) { this.toast(`${this.t("error")}: ${e.message || e}`, true); }
+        try {
+          [s.ref, s.state] = await Promise.all([this.rws("state"), this.ws("state", { refresh: true })]);
+          s.history = await this.ws("history", { limit: 500, entry_id: "all" });
+        } catch (e) { this.toast(`${this.t("error")}: ${e.message || e}`, true); }
         finally { this.busy(-1); }
-        if (s.view === "settings") { this.loadDoor(); this.loadBackups(); this.loadResponse(); }
+        if (s.view === "devices") { this.loadDoor(); this.loadBackups(); this.loadResponse(); }
         break;
       }
       case "filter": s.filter = d.f; break;
@@ -720,12 +854,16 @@ class ZkAccessPanel extends HTMLElement {
   val(id) { const e = this.shadowRoot.getElementById(id); return e ? e.value.trim() : ""; }
   chk(id) { const e = this.shadowRoot.getElementById(id); return !!(e && e.checked); }
 
-  fingersOf(person) {
-    const out = [];
-    for (const c of person?.categories || []) for (const f of c.fingers) out.push({ ...f, user_id: c.user_id, digit: c.digit });
-    return out;
+  fingersOf(person) { return person?.fingers || []; }
+  fingerAt(i) { return this.fingersOf(this.findPerson(this._s.person)).find((f) => f.finger === i); }
+  /** The reference finger an identification found: (UserID, slot) on the reader shown. */
+  refFinger(r, entry = this._s.entryId) {
+    for (const p of this.persons()) for (const f of p.fingers) {
+      const at = (f.at || {})[entry];
+      if (at && at[0] === r.user_id && at[1] === r.finger_id) return { ...f, person: p.num };
+    }
+    return null;
   }
-  fingerAt(i) { return this.fingersOf(this.findPerson(this._s.person)).find((f) => f.physical === i); }
 
   identifyActive(m) { return ["starting", "waiting", "unknown", "isolating", "again", "notyet", "other", "restoring"].includes(m?.id?.state); }
 
@@ -864,16 +1002,16 @@ class ZkAccessPanel extends HTMLElement {
   async saveSettings() {
     // Saved as soon as a field changes (no Save button): toggles at once, text fields on blur / Enter.
     const st = this._s.state;
-    const keep = Number(this.val("bk-keep")) || st?.settings?.backup?.keep || 30;
-    const poll = Number((this.val("poll-interval") || "").replace(",", ".")) || st?.settings?.poll_interval || 1;
-    const payload = {
-      backup: { on_change: this.chk("bk-change"), nightly: this.chk("bk-nightly"), keep: Math.min(500, Math.max(1, Math.round(keep))) },
-      notify_keypad: this.chk("notify-keypad"), panel_title: this.val("panel-title"),
-      maintenance: { nightly_restart: this.chk("mt-nightly"), slow_restart: this.chk("mt-slow") },
-      poll_interval: Math.min(3, Math.max(0.3, poll)) };
-    // The sync checkbox exists only when there are at least two readers.
-    if (this.shadowRoot.getElementById("sync-readers")) payload.sync = this.chk("sync-readers");
-    await this.call("settings/save", payload, this.t("saved"));
+    if (this._s.view === "settings") {
+      await this.rcall("settings/save", { notify_keypad: this.chk("notify-keypad"), panel_title: this.val("panel-title") }, this.t("saved"));
+    } else {
+      const keep = Number(this.val("bk-keep")) || st?.settings?.backup?.keep || 30;
+      const poll = Number((this.val("poll-interval") || "").replace(",", ".")) || st?.settings?.poll_interval || 1;
+      await this.call("settings/save", {
+        backup: { on_change: this.chk("bk-change"), nightly: this.chk("bk-nightly"), keep: Math.min(500, Math.max(1, Math.round(keep))) },
+        maintenance: { nightly_restart: this.chk("mt-nightly"), slow_restart: this.chk("mt-slow") },
+        poll_interval: Math.min(3, Math.max(0.3, poll)) }, this.t("saved"));
+    }
     await this.refresh();
   }
 
@@ -888,8 +1026,9 @@ class ZkAccessPanel extends HTMLElement {
       if (type === "toggle") Object.assign(out[String(d)], { entity_id: this.val(`ct-entity-${d}`),
         on: Number(this.val(`ct-on-${d}`) || 0), off: Number(this.val(`ct-off-${d}`) || 0) });
     }
-    const numbering = this.val("numbering") || "category";
-    await this.call("categories/save", { categories: out, second_window: Number(this.val("second-window") || 5), numbering }, this.t("saved"));
+    const data = { categories: out, second_window: Number(this.val("second-window") || 5) };
+    if (!this.persons().length) data.numbering = this.val("numbering") || "category";
+    await this.rcall("categories/save", data, this.t("saved"));
     await this.refresh();
   }
 
@@ -903,7 +1042,7 @@ class ZkAccessPanel extends HTMLElement {
   // Values typed in inputs survive re-renders (live events) while the screen stays the same.
   context() {
     const s = this._s;
-    return `${s.entryId}|${s.view}|${s.person}|${s.finger ? s.finger.user_id + ":" + s.finger.finger_id : ""}|${s.modal ? s.modal.kind + ":" + (s.modal.step || "") : ""}`;
+    return `${s.entryId}|${s.view}|${s.person}|${s.finger ? s.finger.id : ""}|${s.modal ? s.modal.kind + ":" + (s.modal.step || "") : ""}`;
   }
 
   captureInputs() {
@@ -942,9 +1081,11 @@ class ZkAccessPanel extends HTMLElement {
     let body;
     if (s.loading) body = `<main><p class="muted">${this.t("loading")}</p></main>`;
     else if (!s.entryId) body = `<main><div class="card">${this.t("no_device")}</div></main>`;
+    else if (s.ref && s.ref.ready === false) body = `<main><div class="card">${this.t("loading")}</div></main>`;
     else if (s.view === "people") body = s.person != null && this.findPerson(s.person) ? this.renderPerson() : this.renderPeople();
+    else if (s.view === "assign") body = this.renderAssign();
     else if (s.view === "activity") body = this.renderActivity();
-    else if (s.view === "door") body = this.renderDoor();
+    else if (s.view === "devices") body = this.renderDevices();
     else body = this.renderSettings();
     root.innerHTML = `<style>${STYLE}</style>${this.renderHeader()}${body}${this.renderModal()}
       ${this._toast ? `<div class="toast ${this._toast.err ? "err" : ""}">${esc(this._toast.msg)}</div>` : ""}
@@ -991,17 +1132,21 @@ class ZkAccessPanel extends HTMLElement {
   }
 
   renderHeader() {
-    const s = this._s, st = s.state;
-    const connected = st?.device?.connected;
-    const devSel = s.devices.length > 1
-      ? `<label class="row muted">${this.t("device")} <select data-act="device">${s.devices.map((d) =>
-        `<option value="${d.entry_id}" ${d.entry_id === s.entryId ? "selected" : ""}>${esc(d.title)}</option>`).join("")}</select></label>`
-      : `<span class="muted">${esc(st?.device?.title || "")}</span>`;
-    const tabs = ["people", "activity", "door", "settings"].map((v) =>
-      `<button class="tab ${s.view === v ? "on" : ""}" data-act="tab" data-v="${v}">${this.t("tab_" + v)}</button>`).join("");
-    return `<header><div class="bar"><span id="menu-slot"></span><h1>${esc(this._s.state?.settings?.panel_title || this.t("title"))}</h1>${devSel}
-      ${st ? `<button class="btn sm status" data-act="reload" title="${this.t("reload")}" aria-label="${this.t("reload")}">↻ ${this.t("reload")}</button>` : ""}
-      ${st ? `<span class="pill" style="background:${connected ? "#e7f6ee" : "#fdecea"};color:${connected ? "#067647" : "#b42318"}">● ${this.t(connected ? "connected" : "disconnected")}</span>` : ""}
+    const s = this._s, readers = this.readers();
+    const ok = readers.filter((r) => r.state === "aligned" && r.online).length;
+    const nAssign = (s.ref?.quarantine || []).length;
+    const tabs = ["people", "assign", "activity", "devices", "settings"].map((v) =>
+      `<button class="tab ${s.view === v ? "on" : ""}" data-act="tab" data-v="${v}">${this.t("tab_" + v)}${v === "assign" && nAssign ? `<span class="badge">${nAssign}</span>` : ""}</button>`).join("");
+    const good = readers.length && ok === readers.length;
+    // Something running on a reader (sync, check, enrollment...): said at the top right.
+    const kinds = ["sync", "enrollment", "identification", "journal", "check"];
+    const doing = (r) => (r.busy && r.busy !== "offline" ? r.busy : null) || r.activity || null;
+    const act = kinds.map((k) => [k, readers.filter((r) => doing(r) === k)]).find(([, rs]) => rs.length);
+    const busyPill = act ? `<button class="pill" data-act="tab" data-v="devices" style="border:0;cursor:pointer;background:#fff4e5;color:#b54708">
+      <span class="spin" style="width:10px;height:10px;border-width:2px;vertical-align:-1px"></span> ${esc(this.t("act_" + act[0], { r: act[1].map((r) => r.name).join(", ") }))}</button>` : "";
+    return `<header><div class="bar"><span id="menu-slot"></span><h1>${esc(s.ref?.settings?.panel_title || this.t("title"))}</h1>
+      ${s.ref ? `<button class="btn sm status" data-act="reload" title="${this.t("reload")}" aria-label="${this.t("reload")}">↻ ${this.t("reload")}</button>` : ""}
+      ${busyPill || (readers.length ? `<button class="pill" data-act="tab" data-v="devices" style="border:0;cursor:pointer;background:${good ? "#e7f6ee" : "#fdecea"};color:${good ? "#067647" : "#b42318"}">● ${this.t("readers_ok", { a: ok, n: readers.length })}</button>` : "")}
       </div><nav>${tabs}</nav></header>`;
   }
 
@@ -1015,7 +1160,7 @@ class ZkAccessPanel extends HTMLElement {
     return e ? `${this.fmtTime(e.time)} · ${esc(e.category || this.t("method_" + e.method))}` : this.t("never");
   }
 
-  maxCards() { return this._s.state?.snapshot?.max_cards || 1; }
+  maxCards() { return this._s.ref?.max_cards || 1; }
 
   /** Card slots of a category (missing ones shown empty). */
   cardSlots(c) {
@@ -1025,48 +1170,70 @@ class ZkAccessPanel extends HTMLElement {
 
   cardCount(c) { return (c?.cards || (c?.card ? [c] : [])).filter((k) => k.card).length; }
 
+  /** Alerts at the top of the people tab: readers isolated, fingers not in every format, items to assign, fingers to specify. */
+  renderAlerts() {
+    const al = this._s.ref?.alerts || {}, out = [];
+    const isolated = (al.isolated || []).length, missing = (al.fingers_missing || []).length, assign = al.to_assign || 0;
+    const unplaced = this.persons().reduce((n, p) => n + p.fingers.filter((f) => f.finger == null).length, 0);
+    if (isolated) out.push(`<div class="alert grey"><span style="flex:1">${this.t("alert_isolated", { n: isolated })}</span><button class="btn sm" data-act="tab" data-v="devices">${this.t("see")}</button></div>`);
+    if (assign) out.push(`<div class="alert"><span style="flex:1">${this.t("alert_assign", { n: assign })}</span><button class="btn sm" data-act="tab" data-v="assign">${this.t("see")}</button></div>`);
+    if (missing) out.push(`<div class="alert"><span style="flex:1">${this.t("alert_missing", { n: missing })}</span></div>`);
+    if (unplaced) out.push(`<div class="alert"><span style="flex:1">${this.t("alert_unplaced", { n: unplaced })}</span></div>`);
+    return out.join("");
+  }
+
   renderPeople() {
-    const snap = this._s.state?.snapshot || { persons: [], unassigned: [], counts: {} };
+    const persons = this.persons();
     const q = this._s.search.toLowerCase();
-    const list = snap.persons.filter((p) => !q || (p.name || "").toLowerCase().includes(q) || String(p.num).includes(q));
+    const list = persons.filter((p) => !q || (p.name || "").toLowerCase().includes(q) || String(p.num).includes(q));
+    const nf = persons.reduce((n, p) => n + p.fingers.length, 0);
+    const nc = persons.reduce((n, p) => n + p.categories.reduce((m, c) => m + this.cardCount(c), 0), 0);
     const rows = list.map((p) => {
-      const cats = p.categories.map((c) => this.catPill(c.digit, `${this.catName(c.digit)} · ${c.fingers.length}`)).join(" ");
+      const cats = p.categories.map((c) => this.catPill(c.digit, `${this.catName(c.digit)} · ${p.fingers.filter((f) => f.digit === c.digit).length}`)).join(" ");
       const card = p.categories.reduce((n, c) => n + this.cardCount(c), 0), code = p.categories.some((c) => c.has_code);
+      const unplaced = p.fingers.some((f) => f.finger == null);
       return `<tr class="click" data-act="open-person" data-p="${p.num}">
         <td><div class="row"><span class="avatar" style="background:${this.color(p.num)}">${esc((p.name || "?")[0].toUpperCase())}</span>
-          <div><b style="font-weight:500">${esc(p.name || this.t("person_no", { n: p.num }))}</b><div class="muted">${this.t("person_no", { n: p.num })}</div></div></div></td>
-        ${this.plain() ? `<td>${p.categories[0]?.fingers.length || 0}</td>` : `<td><div class="row" style="gap:6px">${cats}</div></td>`}
+          <div><b style="font-weight:500">${esc(p.name || this.t("person_no", { n: p.num }))}</b><div class="muted">${this.t("person_no", { n: p.num })}${unplaced ? ` · <span style="color:#b45309">${this.t("finger_to_specify")}</span>` : ""}</div></div></div></td>
+        ${this.plain() ? `<td>${p.fingers.length}</td>` : `<td><div class="row" style="gap:6px">${cats}</div></td>`}
         <td>${card || this.t("none")}</td><td>${code ? this.t("yes") : this.t("none")}</td>
+        <td>${this.dots(this.personStatus(p))}</td>
         <td class="muted">${this.lastOf(p.num)}</td>
         <td><span class="pill" style="background:${p.enabled ? "#e7f6ee" : "#f1f4f7"};color:${p.enabled ? "#067647" : "#52606d"}">${this.t(p.enabled ? "active" : "disabled")}</span></td></tr>`;
     }).join("");
-    const unassigned = snap.unassigned.length ? `<section class="card warn"><div class="row"><h2 style="margin:0">${this.t("unassigned")}</h2>
-      <span class="muted">${this.t("unassigned_help")}</span></div><div class="list">${snap.unassigned.map((u) => `
-      <div class="row"><span class="mono" style="font-weight:700">UserID ${u.user_id}</span>
-        <span class="muted" style="flex:1 1 220px">${esc(u.name)} · ${u.fingers.length} ${this.t("fingerprints")}${u.card ? ` · ${this.t("card")} #${u.card}` : ""}</span>
-        <button class="btn danger" data-act="user-delete" data-u="${u.user_id}">${this.t("delete")}</button>
-        <button class="btn primary" data-act="assign" data-u="${u.user_id}">${this.t("assign")}</button></div>`).join("")}</div></section>` : "";
-    return `<main>
+    return `<main>${this.renderAlerts()}
       <div class="row"><div class="row muted" style="gap:20px">
-        <span><b style="font-size:20px;color:var(--primary-text-color)">${snap.counts.persons ?? 0}</b> ${this.t("people")}</span>
-        <span><b style="font-size:20px;color:var(--primary-text-color)">${snap.counts.fingerprints ?? 0}</b> ${this.t("fingerprints")}</span>
-        <span><b style="font-size:20px;color:var(--primary-text-color)">${snap.counts.cards ?? 0}</b> ${this.t("cards")}</span></div>
+        <span><b style="font-size:20px;color:var(--primary-text-color)">${persons.length}</b> ${this.t("people")}</span>
+        <span><b style="font-size:20px;color:var(--primary-text-color)">${nf}</b> ${this.t("fingerprints")}</span>
+        <span><b style="font-size:20px;color:var(--primary-text-color)">${nc}</b> ${this.t("cards")}</span></div>
         <input id="search" type="search" placeholder="${this.t("search")}" value="${esc(this._s.search)}" style="margin-left:auto;width:260px" aria-label="${this.t("search")}">
         <button class="btn" data-act="learn-card">${this.t("learn_card")}</button>
         <button class="btn primary" data-act="new-person">${this.t("new_person")}</button></div>
-      <div class="card tablewrap" style="padding:0"><table style="min-width:820px"><thead><tr><th>${this.t("person")}</th>
+      <div class="card tablewrap" style="padding:0"><table style="min-width:860px"><thead><tr><th>${this.t("person")}</th>
         <th>${this.plain() ? this.t("fingerprints_title") : this.t("categories_col")}</th><th>${this.t("card")}</th><th>${this.t("code")}</th>
-        <th>${this.t("last_access")}</th><th>${this.t("access")}</th></tr></thead><tbody>${rows}</tbody></table></div>
-      ${unassigned}</main>`;
+        <th>${this.t("on_readers")}</th><th>${this.t("last_access")}</th><th>${this.t("access")}</th></tr></thead><tbody>${rows}</tbody></table></div>
+      </main>`;
   }
 
   renderIdentify(m) {
     const r = m.id || {}, p = this.findPerson(m.person);
-    const head = `<div class="row"><h2>${this.t("identify_title")}</h2><span class="muted" style="margin-left:auto">${esc(p?.name || "")}${m.physical != null ? ` · <b>${esc(this.fingerName(m.physical))}</b>` : ""}</span></div>`;
+    const reader = this.readers().find((x) => x.entry_id === m.entry);
+    const head = `<div class="row"><h2>${this.t("identify_title")}</h2><span class="muted" style="margin-left:auto">${reader ? `${esc(reader.name)} · ` : ""}${esc(p?.name || "")}${m.physical != null ? ` · <b>${esc(this.fingerName(m.physical))}</b>` : ""}</span></div>`;
     const spin = (txt) => `<div class="row"><span class="spin"></span>${txt}</div>`;
     const warn = (txt) => `<div class="row" style="color:#b42318">${txt}</div>`;
     let body = "", actions = `<button class="btn" data-act="close-modal">${this.t("cancel")}</button>`;
     switch (r.state) {
+      case "reader": {
+        const ok = (x) => x.algorithm && x.online && !x.busy;
+        const first = this.readers().find(ok)?.entry_id;
+        body = `<b style="font-weight:500">${this.t("reader_for_identify")}</b><div class="row">${this.readers().map((x) =>
+          `<label class="chk" style="border:1px solid var(--zk-line);border-radius:10px;padding:6px 12px">
+          <input type="radio" name="reader" value="${esc(x.entry_id)}" ${x.entry_id === first ? "checked" : ""} ${ok(x) ? "" : "disabled"}>${esc(x.name)}
+          <span class="muted">${ok(x) ? "" : esc(this.t("reader_unavailable", { r: !x.algorithm ? this.t("no_fp") : !x.online ? this.t("offline") : x.busy }))}</span></label>`).join("")}</div>`;
+        actions = `<button class="btn" data-act="close-modal">${this.t("cancel")}</button>
+          <button class="btn primary" data-act="identify-start" data-i="${m.physical ?? ""}">${this.t("start")}</button>`;
+        break;
+      }
       case "starting": case "waiting": body = spin(this.t("identify_wait")); break;
       case "unknown": body = `${warn(this.t("identify_unknown"))}${spin(this.t("identify_wait"))}`; break;
       case "isolating": body = spin(this.t("identify_isolating", { u: r.user_id })); break;
@@ -1082,7 +1249,7 @@ class ZkAccessPanel extends HTMLElement {
           // finger_id null: refused at the first reading, before telling the fingers apart.
           body = warn(esc(r.finger_id == null ? this.t("identify_wrong_person_any", { name })
             : this.t("identify_wrong_person", { finger: current.toLowerCase(), name })));
-          actions = `<button class="btn" data-act="identify-start" data-i="${m.physical ?? ""}">${this.t("identify_next")}</button>
+          actions = `<button class="btn" data-act="identify-start" data-i="${m.physical ?? ""}" data-e="${esc(m.entry || "")}">${this.t("identify_next")}</button>
             <button class="btn primary" data-act="close-modal">${this.t("close")}</button>`;
           break;
         }
@@ -1101,7 +1268,7 @@ class ZkAccessPanel extends HTMLElement {
           <option value="" ${def == null ? "selected" : ""}>${this.t("not_placed")}</option>${FINGER_KEYS.map((_, i) =>
             `<option value="${i}" ${i === def ? "selected" : ""}>${esc(this.fingerName(i))}</option>`).join("")}</select></label></div>`;
         actions = `<button class="btn danger" data-act="identify-delete" style="margin-right:auto">${this.t("delete_fingerprint")}</button>
-          <button class="btn" data-act="identify-start" data-i="">${this.t("identify_next")}</button>
+          <button class="btn" data-act="identify-start" data-i="" data-e="${esc(m.entry || "")}">${this.t("identify_next")}</button>
           <button class="btn primary" data-act="identify-confirm">${this.t("confirm")}</button>`;
         break;
       }
@@ -1110,7 +1277,7 @@ class ZkAccessPanel extends HTMLElement {
       default: body = warn(this.t("identify_error", { e: esc(r.error || r.state || "?") }));
     }
     if (["timeout", "cancelled", "error"].includes(r.state) || (!r.state)) {
-      actions = `<button class="btn" data-act="identify-start" data-i="${m.physical ?? ""}">${this.t("identify_next")}</button>
+      actions = `<button class="btn" data-act="identify-start" data-i="${m.physical ?? ""}" data-e="${esc(m.entry || "")}">${this.t("identify_next")}</button>
         <button class="btn primary" data-act="close-modal">${this.t("done")}</button>`;
     }
     return `${head}${body}<div class="muted">${this.t("identify_note")}</div><div class="actions">${actions}</div>`;
@@ -1122,14 +1289,20 @@ class ZkAccessPanel extends HTMLElement {
     const s = this._s;
     const html = cols.map((i) => {
       const f = this.fingerAt(i), key = FINGER_KEYS[i];
-      const sel = s.finger && s.finger.physical === i;
+      const sel = s.finger && f && s.finger.id === f.id;
       const offCat = f && (this.findPerson(s.person)?.categories_off || []).includes(f.digit);
       const style = `height:${FINGER_HEIGHT[key]}px;${f ? `background:${this.color(f.digit)}` : ""}${offCat ? ";opacity:.35" : ""}`;
       return `<div class="fcol"><div class="ftip"><button class="finger ${f ? "" : "free"} ${sel ? "sel" : ""}" data-act="finger" data-i="${i}" style="${style}"
         aria-label="${esc(this.fingerName(i))}">${f ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 11v4"/><path d="M8 15v-3a4 4 0 0 1 8 0v4"/><path d="M5 14v-2a7 7 0 0 1 14 0v5"/></svg>` : "+"}</button></div>
-        <span class="fname">${this.t("finger_" + key)}</span>${f && !this.plain() ? this.catPill(f.digit, this.catName(f.digit)) : ""}</div>`;
+        <span class="fname">${this.t("finger_" + key)}</span>${f && !this.plain() ? this.catPill(f.digit, this.catName(f.digit)) : ""}${f ? this.dots(f.status) : ""}</div>`;
     }).join("");
     return `<div class="hand"><div class="fingers">${html}</div><b class="muted">${label}</b></div>`;
+  }
+
+  /** Where a finger is, reader by reader. */
+  fingerReaders(f) {
+    return this.readers().map((r) => { const st = f.status?.[r.entry_id] || "none"; if (st === "none") return "";
+      return `<div class="row" style="gap:8px"><span class="dot-s ${st}"></span><span style="flex:1">${esc(r.name)}${r.algorithm ? ` <span class="muted">(V${r.algorithm})</span>` : ""}</span><span class="muted">${this.t("st_" + st)}</span></div>`; }).join("");
   }
 
   renderPerson() {
@@ -1137,25 +1310,31 @@ class ZkAccessPanel extends HTMLElement {
     const cats = this.cats();
     const ids = p.categories.map((c) => c.user_id).join(", ");
     let detail = "";
-    if (s.finger) {
-      const f = this.fingersOf(p).find((x) => x.user_id === s.finger.user_id && x.finger_id === s.finger.finger_id);
-      if (f) detail = `<div class="detail"><div style="flex:1 1 200px"><b style="font-weight:500">${esc(this.fingerName(f.physical))}</b>
-        <div class="muted">${this.t("slot", { u: f.user_id, s: f.finger_id })}</div></div>
-        <label class="field">${this.t("on_hand")}<select data-act="finger-place" data-u="${f.user_id}" data-f="${f.finger_id}">
-          <option value="">${this.t("not_placed")}</option>${FINGER_KEYS.map((_, i) =>
-            `<option value="${i}" ${i === f.physical ? "selected" : ""}>${esc(this.fingerName(i))}</option>`).join("")}</select></label>
+    const sel = s.finger && p.fingers.find((x) => x.id === s.finger.id);
+    if (sel) {
+      const f = sel;
+      detail = `<div class="detail" style="align-items:flex-start"><div style="flex:1 1 220px;display:flex;flex-direction:column;gap:6px">
+          <b style="font-weight:500">${f.finger != null ? esc(this.fingerName(f.finger)) : this.t("finger_to_specify")}</b>
+          <div class="muted">${this.t("formats")} : ${f.formats.map((v) => this.t("format_v", { v })).join(", ")}</div>
+          <div class="list" style="margin-top:4px">${this.fingerReaders(f)}</div></div>
+        <div style="display:flex;flex-direction:column;gap:10px">
+        <label class="field">${this.t("on_hand")}<select data-act="finger-place" data-fid="${f.id}">
+          ${f.finger == null ? `<option value="">${this.t("not_placed")}</option>` : ""}${FINGER_KEYS.map((_, i) =>
+            `<option value="${i}" ${i === f.finger ? "selected" : ""}>${esc(this.fingerName(i))}</option>`).join("")}</select></label>
         ${this.plain() ? "" : `<label class="field">${this.t("category")}<select data-act="finger-cat">${Object.keys(cats).map((d) =>
-          `<option value="${d}" ${Number(d) === f.digit ? "selected" : ""}>${esc(cats[d].name)} (${p.num * 10 + Number(d)})</option>`).join("")}</select></label>`}
-        <button class="btn danger" data-act="finger-delete">${this.t("delete_fingerprint")}</button></div>`;
+          `<option value="${d}" ${Number(d) === f.digit ? "selected" : ""}>${esc(cats[d].name)}</option>`).join("")}</select></label>`}
+        <button class="btn danger" data-act="finger-delete" data-fid="${f.id}">${this.t("delete_fingerprint")}</button>
+        ${f.formats.length > 1 ? f.formats.map((v) => `<button class="btn sm danger" data-act="finger-delete" data-fid="${f.id}" data-v="${v}">${this.t("delete_format", { v })}</button>`).join("") : ""}
+        </div></div>`;
     }
-    const unplaced = this.fingersOf(p).filter((f) => f.physical == null);
+    const unplaced = p.fingers.filter((f) => f.finger == null);
     const unplacedHtml = unplaced.length ? `<div class="detail" style="flex-direction:column;align-items:stretch"><b style="font-weight:500">${this.t("unplaced")}</b>
       <span class="muted">${this.t("unplaced_help")}</span>${unplaced.map((f) => `<div class="row">
-        <span class="mono" style="flex:1 1 160px">${this.t("slot", { u: f.user_id, s: f.finger_id })}</span>
-        ${this.plain() ? "" : this.catPill(f.digit, this.catName(f.digit))}
-        <label class="row muted">${this.t("place_on")}<select data-act="finger-place" data-u="${f.user_id}" data-f="${f.finger_id}"><option value="">—</option>
-          ${FINGER_KEYS.map((_, i) => `<option value="${i}">${esc(this.fingerName(i))}</option>`).join("")}</select></label>
-        <button class="btn danger" data-act="finger-delete" data-u="${f.user_id}" data-f="${f.finger_id}">${this.t("delete")}</button></div>`).join("")}</div>` : "";
+        <a href="#" class="mono" style="flex:1 1 160px;color:inherit" data-act="finger-sel" data-fid="${f.id}">${this.t("finger_to_specify")}${f.fid != null ? ` · ${this.t("slot", { u: p.categories.find((c) => c.digit === f.digit)?.user_id ?? "", s: f.fid })}` : ""}</a>
+        ${this.plain() ? "" : this.catPill(f.digit, this.catName(f.digit))}${this.dots(f.status)}
+        <label class="row muted">${this.t("place_on")}<select data-act="finger-place" data-fid="${f.id}"><option value="">—</option>
+          ${FINGER_KEYS.map((_, i) => `<option value="${i}" ${p.fingers.some((x) => x.finger === i) ? "disabled" : ""}>${esc(this.fingerName(i))}</option>`).join("")}</select></label>
+        <button class="btn sm danger" data-act="finger-delete" data-fid="${f.id}">${this.t("delete")}</button></div>`).join("")}</div>` : "";
     const catRows = Object.keys(cats).map((d) => {
       const c = p.categories.find((x) => x.digit === Number(d));
       const uid = this.plain() ? p.num : p.num * 10 + Number(d);
@@ -1164,26 +1343,27 @@ class ZkAccessPanel extends HTMLElement {
     const maxCards = this.maxCards();
     const creds = catRows.map(({ d, c, uid }) => `<div style="display:flex;flex-direction:column;gap:8px">
       ${this.plain() ? "" : `<span>${this.catPill(d, `${this.catName(d)} · ${uid}`)}</span>`}
-      ${this.cardSlots(c).map((k) => `<div class="cred"><span class="muted">${maxCards > 1 ? this.t("card_n", { n: k.slot + 1 }) : this.t("card")}${k.slot ? `<div class="mono" style="font-size:12px">${this.t("card_on_uid", { u: k.user_id ?? uid + 9000 })}</div>` : ""}</span><span class="mono val">${k.card ? "#" + k.card : this.t("none")}</span>
+      ${this.cardSlots(c).map((k) => `<div class="cred"><span class="muted">${maxCards > 1 ? this.t("card_n", { n: k.slot + 1 }) : this.t("card")}</span><span class="row" style="gap:6px;min-width:0;flex-wrap:nowrap"><span class="mono val">${k.card ? "#" + k.card : this.t("none")}</span>${k.card ? this.dots(k.status) : ""}</span>
         <span class="btns"><button class="btn sm" data-act="learn-card" data-p="${p.num}" data-d="${d}" data-s="${k.slot}">${k.card ? this.t("replace") : this.t("learn_card")}</button>
         ${k.card ? `<button class="btn sm danger" data-act="card-remove" data-p="${p.num}" data-d="${d}" data-s="${k.slot}">${this.t("remove")}</button>` : ""}</span></div>`).join("")}
-      <div class="cred"><span class="muted">${this.t("code")}</span><span class="val">${c?.has_code ? "••••" : this.t("none")}</span>
+      <div class="cred"><span class="muted">${this.t("code")}</span><span class="val">${c?.has_code ? "•••• " + this.dots(c.code_status) : this.t("none")}</span>
         <span class="btns"><button class="btn sm" data-act="code-edit" data-p="${p.num}" data-d="${d}">${c?.has_code ? this.t("change") : this.t("set_code")}</button>
         ${c?.has_code ? `<button class="btn sm danger" data-act="code-remove" data-p="${p.num}" data-d="${d}">${this.t("remove")}</button>` : ""}</span></div></div>`).join("");
     const off = new Set(p.categories_off || []);
     const table = this.plain() ? "" : `<section class="card tablewrap"><h2>${this.t("categories_of")}</h2><p class="sub">${this.t("cat_active_help")}</p><table style="min-width:620px"><thead><tr>
-      <th>${this.t("category")}</th><th>${this.t("user_id")}</th><th>${this.t("fingerprints_title")}</th><th>${this.t("card")}</th><th>${this.t("code")}</th><th>${this.t("relay")}</th><th>${this.t("cat_active")}</th></tr></thead><tbody>
+      <th>${this.t("category")}</th><th>${this.t("user_id")}</th><th>${this.t("fingerprints_title")}</th><th>${this.t("card")}</th><th>${this.t("code")}</th><th>${this.t("relay")}</th><th>${this.t("on_readers")}</th><th>${this.t("cat_active")}</th></tr></thead><tbody>
       ${Object.keys(cats).map(Number).map((d) => { const c = p.categories.find((x) => x.digit === d);
-        return `<tr class="${off.has(d) ? "off" : ""}"><td>${this.catPill(d, this.catName(d))}</td><td class="mono">${c ? c.user_id : "—"}</td><td>${c ? c.fingers.length : 0}</td>
+        return `<tr class="${off.has(d) ? "off" : ""}"><td>${this.catPill(d, this.catName(d))}</td><td class="mono">${c ? c.user_id : "—"}</td><td>${p.fingers.filter((f) => f.digit === d).length}</td>
         <td>${this.cardCount(c) || this.t("none")}</td><td>${c?.has_code ? this.t("yes") : this.t("none")}</td>
-        <td>${cats[String(d)]?.relay ? this.t("relay_yes") : this.t("relay_no")}</td>
+        <td>${cats[String(d)]?.relay ? this.t("relay_yes") : this.t("relay_no")}</td><td>${c ? this.dots(c.status) : ""}</td>
         <td><label class="chk"><input type="checkbox" data-act="toggle-cat" data-p="${p.num}" data-d="${d}" ${off.has(d) ? "" : "checked"} ${p.enabled ? "" : "disabled"}></label></td></tr>`; }).join("")}</tbody></table></section>`;
     const people = Object.keys(this._hass.states).filter((e) => e.startsWith("person.")).sort();
-    const recent = this._s.history.filter((h) => this.mine(h) && h.person === p.num).slice(0, 8);
+    const recent = this._s.history.filter((h) => h.person === p.num).slice(0, 8);
+    const phones = this.phonesOf(p.num);
     return `<main>
       <div class="row"><a href="#" data-act="back" style="color:var(--zk-accent);text-decoration:none">${this.t("back")}</a>
         <span class="avatar" style="background:${this.color(p.num)};width:46px;height:46px;font-size:19px">${esc((p.name || "?")[0].toUpperCase())}</span>
-        <div><h2 style="margin:0;font-size:22px;font-weight:500">${esc(p.name || this.t("person_no", { n: p.num }))}</h2><div class="muted">${this.t("person_no", { n: p.num })}</div></div>
+        <div><h2 style="margin:0;font-size:22px;font-weight:500">${esc(p.name || this.t("person_no", { n: p.num }))}</h2><div class="muted">${this.t("person_no", { n: p.num })} · ${this.dots(this.personStatus(p))}</div></div>
         <label class="chk" style="margin-left:auto;font-weight:500"><input type="checkbox" data-act="toggle-person" data-p="${p.num}" ${p.enabled ? "checked" : ""}>${this.t("access_enabled")}</label></div>
       <div class="cols"><div class="grow">
         <section class="card"><div class="row"><h2 style="margin:0">${this.t("fingerprints_title")}</h2>
@@ -1198,7 +1378,7 @@ class ZkAccessPanel extends HTMLElement {
             ${people.map((e) => `<option value="${e}" ${e === p.ha_person ? "selected" : ""}>${esc(this._hass.states[e].attributes.friendly_name || e)}</option>`).join("")}</select></label>
           <div class="actions"><button class="btn primary" data-act="save-identity">${this.t("save")}</button></div></div></section>
         <section class="card"><h2>${this.t("creds_title")}</h2><p class="sub">${this.t("creds_help", { n: maxCards })}</p>${maxCards > 1 ? `<p class="sub">${this.t("creds_help_extra")}</p>` : ""}<div class="list">${creds}</div></section>
-        <section class="card"><h2>${this.t("phones")}</h2><p class="sub">${this.t("phones_help")}</p><div class="list">${(p.phones || []).map((ph) => `
+        <section class="card"><h2>${this.t("phones")}</h2><p class="sub">${this.t("phones_help")}</p><div class="list">${phones.map((ph) => `
           <div style="display:flex;flex-direction:column;gap:8px"><div class="row"><b style="font-weight:500;flex:1">${esc(ph.name)}</b>
             <label class="chk"><input type="checkbox" data-act="phone-enabled" data-dev="${esc(ph.device_id)}" ${ph.enabled !== false ? "checked" : ""}>${this.t("enabled_lbl")}</label></div>
             <div class="row">${this.plain() ? "" : `<select data-act="phone-digit" data-dev="${esc(ph.device_id)}" aria-label="${this.t("category")}">${Object.keys(cats).map((d) =>
@@ -1208,12 +1388,27 @@ class ZkAccessPanel extends HTMLElement {
           <div class="actions" style="justify-content:flex-start;margin-top:10px"><button class="btn" data-act="pair-open">${this.t("pair_phone")}</button></div></section>
       </div></div>
       <div class="cols"><section class="card grow" style="display:block"><h2>${this.t("recent")}</h2><div class="list">${recent.map((h) =>
-        `<div class="row"><span class="muted" style="width:150px">${this.fmtTime(h.time)}</span><span style="flex:1">${esc(h.category || h.event_name)} · ${this.t("method_" + h.method)}</span>
+        `<div class="row"><span class="muted" style="width:150px">${this.fmtTime(h.time)}</span><span style="flex:1">${h.reader && this.readers().length > 1 ? esc(h.reader) + " · " : ""}${esc(h.category || h.event_name)} · ${this.t("method_" + h.method)}</span>
           <b style="font-weight:500">${this.t("res_" + h.result)}</b></div>`).join("") || `<div class="muted">${this.t("never")}</div>`}</div></section>
         <section class="card side" style="display:block;border-color:color-mix(in srgb, #b42318 35%, transparent)"><h2 style="color:var(--error-color,#b42318)">${this.t("delete_person")}</h2>
           <p class="sub">${this.t("delete_person_help", { ids: ids })}</p>
           <button class="btn danger" data-act="delete-person">${this.t("delete_person_btn", { name: esc(p.name || p.num) })}</button></section></div>
     </main>`;
+  }
+
+  renderAssign() {
+    const q = this._s.ref?.quarantine || [];
+    const rows = q.map((x) => {
+      const what = x.kind === "finger" ? `${this.t("kind_finger")}${x.algorithm ? ` · V${x.algorithm}` : ""}`
+        : x.kind === "card" ? `${this.t("kind_card")} <span class="mono">#${esc(x.card)}</span>` : `${this.t("kind_code")} ••••`;
+      const when = x.when ? this.fmtTime(new Date(x.when * 1000).toISOString()) : "";
+      return `<div class="row"><div style="flex:1 1 260px"><b style="font-weight:500">${what}</b>${x.name ? ` <span class="muted">(${esc(x.name)})</span>` : ""}
+        <div class="muted">${esc(this.t("found_on", { r: x.device_name || "?", u: x.user_id ?? "?", t: when }))}</div></div>
+        <button class="btn danger" data-act="q-delete" data-q="${esc(x.id)}">${this.t("delete")}</button>
+        <button class="btn primary" data-act="assign" data-q="${esc(x.id)}">${this.t("assign_to")}</button></div>`;
+    }).join("");
+    return `<main><section class="card"><h2>${this.t("to_assign_title")}</h2><p class="sub">${this.t("to_assign_help")}</p>
+      <div class="list">${rows || `<div class="muted">${this.t("nothing_to_assign")}</div>`}</div></section></main>`;
   }
 
   renderActivity() {
@@ -1260,7 +1455,7 @@ class ZkAccessPanel extends HTMLElement {
       `<button class="chip ${i === n ? "on" : ""}" data-act="door-pick" data-door="${i}" aria-pressed="${i === n}">${this.t("door_lbl")} ${i}</button>`).join("")}</div>` : "";
     const sensor = !status || status.open == null ? this.t("not_wired") : this.t(status.open ? "open_state" : "closed_state");
     const num = (k, label) => `<label class="field">${label}<input id="ds-${k}" type="number" min="0" max="255" value="${ds[k] ?? ""}"></label>`;
-    return `<main>${picker}<div class="cols"><div class="grow">
+    return `${picker}<div class="cols"><div class="grow">
       <section class="card"><h2>${this.t("door_n", { n })}</h2>
         <div class="row" style="margin-bottom:16px"><div class="stat"><span class="muted">${this.t("door_sensor")}</span><b>${sensor}</b></div>
           <div class="stat"><span class="muted">${this.t("alarm")}</span><b>${status?.alarm ? this.t("alarm_on") : this.t("alarm_none")}</b></div></div>
@@ -1279,11 +1474,11 @@ class ZkAccessPanel extends HTMLElement {
       <div class="side">
         <section class="card"><h2>${this.t("alarm")}</h2><p class="sub">${this.t("cancel_alarm_help")}</p>
           <button class="btn" data-act="door-ctl" data-a="cancel_alarm">${this.t("cancel_alarm")}</button></section>
-      </div></div></main>`;
+      </div></div>`;
   }
 
   renderSettings() {
-    const st = this._s.state, cats = this.cats(), bk = st?.settings?.backup || {};
+    const st = this._s.state, ref = this._s.ref, cats = this.cats();
     const users = {};
     for (const p of this.persons()) for (const c of p.categories) (users[c.digit] ||= []).push(p.name || p.num);
     const rows = [];
@@ -1305,21 +1500,47 @@ class ZkAccessPanel extends HTMLElement {
         <td><input type="checkbox" id="ct-relay-${d}" ${c?.relay ? "checked" : ""} aria-label="${this.t("relay")} ${d}"></td>
         <td>${secondSel}</td><td class="muted" style="min-width:140px">${(users[d] || []).map((n) => `<span style="white-space:nowrap">${esc(n)}</span>`).join(", ")}</td></tr>${toggleRow}`);
     }
+    return `<main><div class="cols"><div class="grow">
+      <section class="card tablewrap"><h2>${this.t("action_categories")}</h2><p class="sub">${this.t("categories_help")}</p><p class="sub">${this.t("second_help")}</p><p class="sub">${this.t("toggle_help")}</p><p class="sub">${this.t("relay_help")}</p>
+        <datalist id="zk-entities">${Object.keys(this._hass.states).filter((e) => /^(alarm_control_panel|lock|input_boolean|switch|cover|binary_sensor)\./.test(e)).sort().map((e) => `<option value="${e}">`).join("")}</datalist>
+        <div class="row" style="margin-bottom:12px"><label class="field" style="flex:1 1 320px">${this.t("numbering")}<select id="numbering" ${this.persons().length ? "disabled" : ""} title="${esc(this.t("numbering_locked"))}">
+          <option value="category" ${!this.plain() ? "selected" : ""}>${this.t("numbering_category")}</option>
+          <option value="plain" ${this.plain() ? "selected" : ""}>${this.t("numbering_plain")}</option></select></label>
+          <label class="field">${this.t("within")}<input id="second-window" type="number" min="1" max="10" step="0.5" value="${this._s.ref?.settings?.second_window ?? 5}" style="width:110px"></label></div>
+        ${this.plain() ? "" : `<table style="min-width:680px"><thead><tr><th>${this.t("digit")}</th><th>${this.t("type")}</th><th>${this.t("display_name")}</th>
+          <th>${this.t("relay")}</th><th>${this.t("second_pres")}</th><th>${this.t("used_by")}</th></tr></thead><tbody>${rows.join("")}</tbody></table>`}
+        <div class="actions" style="margin-top:12px"><button class="btn primary" data-act="cats-save">${this.t("save")}</button></div></section>
+      </div>
+      <div class="side"><section class="card"><h2>${this.t("install_settings")}</h2><p class="sub">${this.t("install_help")}</p>
+        <label class="field" style="margin-bottom:12px">${this.t("panel_title")}<input id="panel-title" maxlength="40" placeholder="${esc(this.t("title"))}" value="${esc(ref?.settings?.panel_title || "")}"></label>
+        <label class="chk"><input type="checkbox" id="notify-keypad" ${ref?.settings?.notify_keypad !== false ? "checked" : ""}>${this.t("notify_assign")}</label>
+        <p class="sub" style="margin:12px 0 0">${this.t("autosave")}</p></section></div></div></main>`;
+  }
+
+  renderDevices() {
+    const s = this._s, st = s.state, bk = st?.settings?.backup || {};
+    const cards = this.readers().map((r) => {
+      const g = Object.entries(r.gaps || {}).filter(([k, v]) => k !== "total" && v).map(([k, v]) => `${k.replace("_", " ")} ${v}`).join(", ");
+      const color = !r.online ? "#b42318" : r.state === "aligned" ? "#067647" : "#52606d";
+      const label = !r.online ? this.t("offline") : this.t("st_" + (r.state === "aligned" ? "ok" : r.state));
+      return `<div class="row" style="align-items:flex-start"><div style="flex:1 1 260px">
+          <a href="#" data-act="device" data-e="${esc(r.entry_id)}" style="color:inherit;font-weight:${r.entry_id === s.entryId ? 700 : 500}">${esc(r.name)}</a>
+          <div class="muted">${this.t("algorithm")} : ${r.algorithm ? this.t("format_v", { v: r.algorithm }) : this.t("no_fp")}${r.checked ? ` · ${this.t("last_check", { t: this.fmtTime(new Date(r.checked * 1000).toISOString()) })}` : ""}</div>
+          ${r.state !== "aligned" && g ? `<div class="muted">${esc(this.t("gaps", { g }))}</div>` : ""}
+          ${r.divergence?.length ? `<div class="muted">${esc(this.t("divergence", { d: r.divergence.join("; ") }))}</div>` : ""}
+          ${r.error ? `<div class="muted" style="color:#b42318">${esc(r.error)}</div>` : ""}</div>
+        <span class="pill" style="color:${color};background:${color}1a">● ${esc(label)}</span>
+        ${r.state !== "aligned" ? `<button class="btn primary" data-act="align" data-e="${esc(r.entry_id)}" ${r.online ? "" : "disabled"}>${this.t("align")}</button>` : ""}</div>`;
+    }).join("");
     const backups = this._s.backups.map((b) => `<div class="row"><div style="flex:1 1 240px"><b style="font-weight:500">${this.fmtTime(b.created)}</b>
       <div class="muted">${esc(b.reason)} · ${b.users} UserID · ${b.fingerprints} ${this.t("fingerprints")}</div></div>
       <button class="btn" data-act="backup-download" data-n="${esc(b.name)}">${this.t("download")}</button>
       <button class="btn" data-act="backup-restore" data-n="${esc(b.name)}">${this.t("restore")}</button></div>`).join("");
-    return `<main><div class="cols"><div class="grow">
-      <section class="card tablewrap"><h2>${this.t("action_categories")}</h2><p class="sub">${this.t("categories_help")}</p><p class="sub">${this.t("second_help")}</p><p class="sub">${this.t("toggle_help")}</p><p class="sub">${this.t("relay_help")}</p>
-        <datalist id="zk-entities">${Object.keys(this._hass.states).filter((e) => /^(alarm_control_panel|lock|input_boolean|switch|cover|binary_sensor)\./.test(e)).sort().map((e) => `<option value="${e}">`).join("")}</datalist>
-        <div class="row" style="margin-bottom:12px"><label class="field" style="flex:1 1 320px">${this.t("numbering")}<select id="numbering">
-          <option value="category" ${!this.plain() ? "selected" : ""}>${this.t("numbering_category")}</option>
-          <option value="plain" ${this.plain() ? "selected" : ""}>${this.t("numbering_plain")}</option></select></label>
-          <label class="field">${this.t("within")}<input id="second-window" type="number" min="1" max="10" step="0.5" value="${st?.second_window ?? 5}" style="width:110px"></label></div>
-        ${this.plain() ? "" : `<table style="min-width:680px"><thead><tr><th>${this.t("digit")}</th><th>${this.t("type")}</th><th>${this.t("display_name")}</th>
-          <th>${this.t("relay")}</th><th>${this.t("second_pres")}</th><th>${this.t("used_by")}</th></tr></thead><tbody>${rows.join("")}</tbody></table>`}
-        <div class="actions" style="margin-top:12px"><button class="btn primary" data-act="cats-save">${this.t("save")}</button></div></section>
-      <section class="card"><h2>${this.t("backups")}</h2><p class="sub">${this.t("backups_help")}</p>
+    return `<main><section class="card"><h2>${this.t("devices_title")}</h2><div class="list">${cards}</div></section>
+      <h2 style="margin:8px 0 0;font-size:18px;font-weight:500">${esc(st?.device?.title || "")}</h2>
+      ${this.renderDoor()}
+      <div class="cols"><div class="grow">
+      <section class="card"><h2>${this.t("backups")}</h2><p class="sub">${this.t("backups_help")}</p><p class="sub">${this.t("ref_backups")}</p>
         <div class="row" style="margin-bottom:10px"><label class="chk"><input type="checkbox" id="bk-change" ${bk.on_change !== false ? "checked" : ""}>${this.t("on_change")}</label>
           <label class="chk"><input type="checkbox" id="bk-nightly" ${bk.nightly !== false ? "checked" : ""}>${this.t("nightly")}</label>
           <label class="row muted">${this.t("keep")}<input id="bk-keep" type="number" min="1" max="500" value="${bk.keep ?? 30}" style="width:80px"></label>
@@ -1327,18 +1548,8 @@ class ZkAccessPanel extends HTMLElement {
         <div class="list">${backups}</div>
         <div class="actions" style="justify-content:flex-start;margin-top:10px"><button class="btn" data-act="backup-import">${this.t("import_file")}</button></div></section>
         <section class="card">${this.renderResponseChart()}</section></div>
-      <div class="side"><section class="card"><h2>${this.t("general")}</h2>
-        <label class="field" style="margin-bottom:12px">${this.t("panel_title")}<input id="panel-title" maxlength="40" placeholder="${esc(this.t("title"))}" value="${esc(st?.settings?.panel_title || "")}"></label>
-        <label class="chk"><input type="checkbox" id="notify-keypad" ${st?.settings?.notify_keypad !== false ? "checked" : ""}>${this.t("notify_keypad")}</label>
-        ${(() => {
-          const peers = st?.settings?.sync_readers || [];
-          if (!peers.length) return "";
-          const list = peers.map((p) => esc(p.title) + (!p.same_numbering ? " ⚠" : (p.same_algorithm ? "" : " (" + this.t("sync_no_fp") + ")"))).join(", ");
-          const warn = peers.some((p) => !p.same_numbering) ? `<div class="muted" style="margin-top:4px">⚠ ${this.t("sync_numbering_warn")}</div>` : "";
-          return `<label class="chk" style="margin-top:6px"><input type="checkbox" id="sync-readers" ${st?.settings?.sync ? "checked" : ""}>${this.t("sync_readers")}</label>
-        <div class="muted" style="margin-top:4px">${this.t("sync_with")} : ${list}</div>${warn}`;
-        })()}
-        <label class="field" style="margin-top:12px">${this.t("poll_interval")}<input id="poll-interval" type="number" min="0.3" max="3" step="0.1" value="${st?.settings?.poll_interval ?? 1}" style="width:100px"></label>
+      <div class="side"><section class="card"><h2>${this.t("device_settings")}</h2>
+        <label class="field">${this.t("poll_interval")}<input id="poll-interval" type="number" min="0.3" max="3" step="0.1" value="${st?.settings?.poll_interval ?? 1}" style="width:100px"></label>
         <span class="muted">${this.t("poll_help")}</span>
         <hr style="border:0;border-top:3px solid color-mix(in srgb, var(--zk-muted) 55%, transparent);margin:26px 0 18px">
         <h3 style="margin:0 0 10px;font-size:16px;font-weight:500">${this.t("maintenance")}</h3>
@@ -1386,15 +1597,25 @@ class ZkAccessPanel extends HTMLElement {
       if (m.step === "choose") {
         const opts = this.plain() ? `<input type="hidden" name="cat" value="0">` : Object.keys(cats).map((d) =>
           `<label class="chk" style="border:1px solid var(--zk-line);border-radius:10px;padding:6px 12px"><input type="radio" name="cat" value="${d}" ${d === "0" ? "checked" : ""}>${esc(cats[d].name)}</label>`).join("");
-        inner = `${head}${this.plain() ? opts : `<b style="font-weight:500">${this.t("category_of_finger")}</b><div class="row">${opts}</div>`}
+        const usable = (r) => r.algorithm && r.online && r.state === "aligned" && !r.busy;
+        const first = this.readers().find(usable)?.entry_id;
+        const readers = this.readers().map((r) => `<label class="chk" style="border:1px solid var(--zk-line);border-radius:10px;padding:6px 12px">
+          <input type="radio" name="reader" value="${esc(r.entry_id)}" ${r.entry_id === first ? "checked" : ""} ${usable(r) ? "" : "disabled"}>${esc(r.name)}
+          <span class="muted">${r.algorithm ? `V${r.algorithm}` : ""}${usable(r) ? "" : " · " + esc(this.t("reader_unavailable", { r: !r.algorithm ? this.t("no_fp") : !r.online ? this.t("offline") : r.busy || this.t("st_" + r.state) }))}</span></label>`).join("");
+        inner = `${head}<b style="font-weight:500">${this.t("reader_for_enroll")}</b><div class="row">${readers}</div>
+          ${this.plain() ? opts : `<b style="font-weight:500">${this.t("category_of_finger")}</b><div class="row">${opts}</div>`}
           <div class="actions"><button class="btn" data-act="identify-start" data-i="${m.physical}" style="margin-right:auto">${this.t("identify_existing")}</button>
           <button class="btn" data-act="close-modal">${this.t("cancel")}</button><button class="btn primary" data-act="enroll-start">${this.t("start")}</button></div>`;
       } else {
         const digits = String(m.user_id).split("").map((c) => `<span class="key big">${c}</span>`).join("");
         const cat = cats[String(m.digit)];
         const seen = m.step === "wait" && m.temp != null && this._s.state?.enrollment?.seen;
+        const f = m.step === "spread" ? this.findPerson(m.person)?.fingers.find((x) => x.finger === m.physical) : null;
+        const spreadDone = f && Object.values(f.status || {}).every((st) => ["ok", "missing_format", "none", "isolated", "new"].includes(st));
+        if (spreadDone) m.step = "done";
         const status = m.step === "wait" ? `<div class="row"><span class="spin"></span>${seen ? this.t("push_moving", { t: m.temp }) : this.t("waiting")}</div>`
-          : m.step === "done" ? `<div class="row" style="color:#067647;font-weight:500">✓ ${this.t("enrolled")}</div>`
+          : m.step === "spread" ? `<div class="row"><span class="spin"></span>${this.t("enroll_spread")}</div>${f ? `<div class="list">${this.fingerReaders(f)}</div>` : ""}`
+          : m.step === "done" ? `<div class="row" style="color:#067647;font-weight:500">✓ ${this.t("enroll_spread_done")}</div>${f ? `<div class="list">${this.fingerReaders(f)}</div>` : ""}`
           : m.step === "error" ? `<div class="row" style="color:#b42318">${this.t("enroll_error", { e: esc(m.error || "") })}</div>`
           : `<div class="row" style="color:#b42318">${this.t("timeout")}</div>`;
         if (m.temp != null) {
@@ -1406,14 +1627,14 @@ class ZkAccessPanel extends HTMLElement {
             <div class="muted">→ ${this.t("push_back")}</div>
             <div class="muted">${this.t("push_note", { f: esc(this.fingerName(m.physical)), who, t: m.temp })}</div>
             ${cat && !cat.relay ? `<div class="muted">${this.t("no_relay_note", { c: esc(cat.name) })}</div>` : ""}
-            ${status}<div class="actions"><button class="btn ${m.step === "done" ? "primary" : ""}" data-act="enroll-cancel">${m.step === "done" ? this.t("done") : this.t("cancel")}</button></div>`;
+            ${status}<div class="actions"><button class="btn ${["done", "spread"].includes(m.step) ? "primary" : ""}" data-act="enroll-cancel">${["done", "spread"].includes(m.step) ? this.t("done") : this.t("cancel")}</button></div>`;
         } else
         inner = `${head}<b style="font-weight:500">${this.t("on_keypad")}</b>
           <div class="row muted"><span class="key">*</span><span class="key">#</span>${this.t("admin_code")} → <span class="key">3</span>${this.t("add")} → ${digits}<span class="key">#</span> → ${this.t("place_finger")}</div>
           ${this.plain() ? "" : `<div class="muted"><span class="mono" style="font-size:20px;font-weight:700;color:var(--zk-accent)">${m.user_id}</span> ${this.t("eq_person_cat", { p: m.person, d: m.digit, c: esc(cat?.name || "") })}</div>`}
           ${cat && !cat.relay ? `<div class="muted">${this.t("no_relay_note", { c: esc(cat.name) })}</div>` : ""}
           <div class="muted">${this.t("keypad_note")}</div>
-          ${status}<div class="actions"><button class="btn ${m.step === "done" ? "primary" : ""}" data-act="enroll-cancel">${m.step === "done" ? this.t("done") : this.t("cancel")}</button></div>`;
+          ${status}<div class="actions"><button class="btn ${["done", "spread"].includes(m.step) ? "primary" : ""}" data-act="enroll-cancel">${["done", "spread"].includes(m.step) ? this.t("done") : this.t("cancel")}</button></div>`;
       }
     } else if (m.kind === "identify") {
       inner = this.renderIdentify(m);
@@ -1431,17 +1652,20 @@ class ZkAccessPanel extends HTMLElement {
             <option value="auto" ${m.slot === "auto" ? "selected" : ""}>${this.t("first_free")}</option>
             ${Array.from({ length: this.maxCards() }, (_, i) => `<option value="${i}" ${String(m.slot) === String(i) ? "selected" : ""}>${this.t("card_n", { n: i + 1 })}</option>`).join("")}</select></label>`
             : `<input type="hidden" id="card-slot" value="0">`}</div>
-        <div class="actions"><button class="btn" data-act="close-modal">${this.t("cancel")}</button><button class="btn primary" data-act="card-save">${this.t("write_device")}</button></div>`;
+        <div class="actions"><button class="btn" data-act="close-modal">${this.t("cancel")}</button><button class="btn primary" data-act="card-save">${this.t("save")}</button></div>`;
     } else if (m.kind === "code") {
       inner = `<h2>${this.t("code_title", { c: esc(this.catName(m.digit)) })}</h2>
         <label class="field">${this.t("code_label")}<input id="code-val" type="password" inputmode="numeric" pattern="[0-9]{1,6}" maxlength="6" autocomplete="off"></label>
         <div class="actions"><button class="btn" data-act="close-modal">${this.t("cancel")}</button><button class="btn primary" data-act="code-save">${this.t("save")}</button></div>`;
     } else if (m.kind === "assign") {
-      inner = `<h2>${this.t("assign_title", { u: m.user_id })}</h2>
-        <label class="field">${this.t("existing_person")}<select id="as-person"><option value="">—</option>${this.persons().map((p) =>
+      const q = (this._s.ref?.quarantine || []).find((x) => x.id === m.item) || {};
+      const what = this.t("kind_" + (q.kind || "finger")) + (q.kind === "card" ? ` #${q.card}` : "");
+      inner = `<h2>${esc(this.t("assign_item", { k: what }))}</h2>
+        <label class="field">${this.t("person")}<select id="as-person">${this.persons().map((p) =>
           `<option value="${p.num}">${esc(p.name || p.num)} (${p.num})</option>`).join("")}</select></label>
-        <label class="field">${this.t("new_number")}<input id="as-new" type="number" min="1" max="99"></label>
         ${this.plain() ? "" : `<label class="field">${this.t("category")}<select id="as-digit">${Object.keys(cats).map((d) => `<option value="${d}">${esc(cats[d].name)}</option>`).join("")}</select></label>`}
+        ${q.kind === "finger" ? `<label class="field">${this.t("which_finger")}<select id="as-finger"><option value="">—</option>${FINGER_KEYS.map((_, i) =>
+          `<option value="${i}">${esc(this.fingerName(i))}</option>`).join("")}</select></label>` : ""}
         <div class="actions"><button class="btn" data-act="close-modal">${this.t("cancel")}</button><button class="btn primary" data-act="assign-save">${this.t("save")}</button></div>`;
     } else if (m.kind === "pair") {
       const hasTags = Object.keys(this._s.state?.tags || {}).length > 0;

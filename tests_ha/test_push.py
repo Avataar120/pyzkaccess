@@ -160,7 +160,7 @@ def web(monkeypatch, push_port):
     """A terminal with its web page, simulated end to end: in BEST mode with the factory
     password, it calls Home Assistant only once switched to A&C PUSH and pointed at it."""
     term = PushTerminal(SERIAL, "http://127.0.0.1:1")
-    term._update("user", {"pin": "99", "name": "Erased at switch"})
+    term._update("user", {"pin": "100", "name": "Erased at switch", "cardno": "4242"})
     sim = WebSimulator(serial=SERIAL, push=term, restart_seconds=0.3)
     sim.start()
     monkeypatch.setattr(zkweb, "WEB_SCHEME", "http")
@@ -320,7 +320,7 @@ async def test_push_reconfigure_menu(hass: HomeAssistant, push_port, web):
 
     result = await entry.start_reconfigure_flow(hass)
     assert result["type"] is FlowResultType.MENU
-    assert result["menu_options"] == ["push_settings", "push_network", "push_password", "push_copy", "push_login"]
+    assert result["menu_options"] == ["push_settings", "push_network", "push_password", "push_login"]
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "push_settings"})
     assert result["step_id"] == "push_settings"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], _settings(push_port, threshold=30,
@@ -385,43 +385,6 @@ async def test_push_repair_points_terminal_again(hass: HomeAssistant, push_port,
     await _unload(hass, entry)
 
 
-async def test_push_flow_copies_people_of_another_reader(hass: HomeAssistant, push_port, web, emulator):
-    from homeassistant.const import CONF_PASSWORD, CONF_PORT
-    ma500 = MockConfigEntry(domain=DOMAIN, unique_id="EMU0000000001", title="Front door",
-                            data={CONF_HOST: "127.0.0.1", CONF_PORT: emulator.port, CONF_PASSWORD: ""})
-    ma500.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(ma500.entry_id)
-    source = ma500.runtime_data
-    person = await source.async_run(source.manager.person_save, None, "Bob", None)
-    await source.async_run(source.manager.credential_set, person, 0, 1234567)
-    web.protocol, web.password = zkweb.PROTOCOL_PUSH, NEW_PW
-    web.push.tables["user"].clear()
-    web.push.refuse_tables.add("timezone")                             # like the real F34 Lite
-    result = await _flow_to_login(hass)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {
-        CONF_HOST: "127.0.0.1", "web_user": "admin", "web_password": NEW_PW, CONF_PUSH_PORT: push_port})
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], _settings(push_port))
-    result = await _progress(hass, result)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"network_mode": "keep"})
-    assert result["step_id"] == "push_copy"
-    options = result["data_schema"].schema["copy_from"].config["options"]
-    assert [o["value"] for o in options] == ["none", ma500.entry_id]
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"copy_from": ma500.entry_id})
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    entry = result["result"]
-    await hass.async_block_till_done()
-    assert await _until(hass, lambda: any(r.get("name") == "Bob" for r in web.push.tables["user"]))
-    assert "copy_from" not in entry.data                                # done once
-    bob = next(r for r in web.push.tables["user"] if r["name"] == "Bob")
-    assert bob["cardno"] == "1234567"
-    await entry.runtime_data.async_refresh_snapshot()
-    assert [p["name"] for p in entry.runtime_data.snapshot["persons"]] == ["Bob"]
-    await asyncio.sleep(1)                     # let the refresh that follows the copy finish
-    await hass.async_block_till_done()
-    await hass.config_entries.async_unload(ma500.entry_id)
-    await _unload(hass, entry)
-
-
 async def test_two_readers_history_and_reader_name(hass: HomeAssistant, terminal, push_port, emulator,
                                                    hass_ws_client):
     """A PullSDK reader and a PUSH terminal side by side: each event names its reader, and the
@@ -461,18 +424,6 @@ async def test_two_readers_history_and_reader_name(hass: HomeAssistant, terminal
     await hass.async_block_till_done()
 
 
-def test_copy_renumbers_templates_by_physical_finger():
-    """MA500 templates are numbered by slot; PUSH terminals by physical finger (0 = left
-    little ... 9 = right little): the copy renumbers, unknown fingers keep a free number."""
-    from custom_components.zkaccess_native.copy_people import renumber_to_physical
-    snap = {"tables": {"templatev10": [{"Pin": 100, "FingerID": 3}, {"Pin": 100, "FingerID": 2},
-                                       {"Pin": 100, "FingerID": 5}, {"Pin": 200, "FingerID": 0}]},
-            "integration": {"fingers": {"100:3": 5, "100:2": 7}}}
-    renumber_to_physical(snap)
-    assert [r["FingerID"] for r in snap["tables"]["templatev10"]] == [5, 7, 0, 0]
-    assert snap["integration"]["fingers"] == {"100:5": 5, "100:7": 7}
-
-
 async def test_push_enrollment_through_temporary_user(hass: HomeAssistant, terminal, push_port, hass_ws_client,
                                                       monkeypatch):
     """F34 Lite: the finger is enrolled on the terminal's menu under UserID 1, then moved to the
@@ -502,23 +453,29 @@ async def test_push_enrollment_through_temporary_user(hass: HomeAssistant, termi
             break
         await asyncio.sleep(0.1)
     assert coord.enrollment is None
+    from custom_components.zkaccess_native.installation import installation
+    inst = installation(hass)
+    for _ in range(40):                                  # the finger enters the reference
+        if inst.ref.finger_at(1, 6) is not None and not coord.enrollment_collecting:
+            break
+        await asyncio.sleep(0.05)
+    await inst.async_pass(entry.entry_id)                # UserID 1 deleted, the finger written
     assert not [r for r in terminal.tables["user"] if r["pin"] == "1"]          # UserID 1 deleted
     assert not [r for r in terminal.tables["biodata"] if r["pin"] == "1"]
     moved = [r for r in terminal.tables["biodata"] if r["pin"] == "10" and r["no"] == "6"]
     assert moved and moved[0]["tmp"] == "bmV3IGZpbmdlcg=="                     # on the finger chosen
-    await coord.async_refresh()
+    await coord.async_refresh_snapshot(silent=True)
     await hass.async_block_till_done()
     fingers = coord.snapshot["persons"][0]["categories"][0]["fingers"]
     assert sorted(f["physical"] for f in fingers) == [0, 6]
     assert notes == []                                  # no "new user" / "disappeared" notification
-    assert not coord.manager.journal.exists()
+    assert inst.ref.data["quarantine"] == []
 
-    # UserID 1 already on the terminal (not one of ours): refused, nothing deleted.
-    terminal._update("user", {"pin": "1", "name": "Someone"})
-    await ws.send_json({"id": 2, "type": f"{DOMAIN}/enroll/start", "entry_id": entry.entry_id,
+    # Plain numbering: UserID 1 is person 1's own: refused, nothing deleted.
+    inst.ref.data["settings"]["numbering"] = "plain"
+    await ws.send_json({"id": 3, "type": f"{DOMAIN}/enroll/start", "entry_id": entry.entry_id,
                         "person": 1, "digit": 0, "physical": 7})
     msg = await ws.receive_json()
-    assert not msg["success"] and "UserID 1 already exists" in msg["error"]["message"]
-    assert [r for r in terminal.tables["user"] if r["pin"] == "1"]
+    assert not msg["success"] and "UserID 1 belongs to a person" in msg["error"]["message"]
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

@@ -254,3 +254,75 @@ def test_rows_announced_but_never_posted_are_flagged(pair, monkeypatch):
     assert [r["Pin"] for r in dev.read_table("userauthorize")] == [10]
     assert "userauthorize" not in dev.incomplete_tables
     assert "incomplete" not in zk_backup.backup(dev, tables=["userauthorize"])
+
+
+@pytest.mark.parametrize("fp_version", [10, 13])
+def test_keypad_enrolment_upload_carries_the_template(server, fp_version):
+    """The uploaded template is kept: usable without querying the terminal (it refuses
+    queries while its menu is open)."""
+    import base64
+    dev, term = _pair(server, f"SIMUP{fp_version}", fp_version=fp_version)
+    try:
+        dev.channel.changed.clear()
+        term.enroll(30, 2, template=base64.b64encode(b"uploaded-finger").decode())
+        term.enroll(1, 3, template=base64.b64encode(b"temp-finger").decode())
+        assert _wait(lambda: dev.channel.changed.is_set() and len(dev.channel._uploads) >= 2)
+        term.fail["DATA QUERY"] = -27                      # in the menu: queries refused
+        got = dev.take_uploaded_templates(1)
+        assert [(t.user_id, t.finger_id, bytes(t.template)) for t in got] == [(1, 3, b"temp-finger")]
+        assert dev.take_uploaded_templates(1) == []        # taken once
+        assert [bytes(t.template) for t in dev.take_uploaded_templates(30)] == [b"uploaded-finger"]
+    finally:
+        term.stop()
+
+
+def test_batch_sends_the_writes_in_one_poll(server):
+    """The F34 fetches its commands once a second: one round trip per write made a new
+    fingerprint take ~10 s to reach it. In a batch, the writes go in one poll."""
+    dev = ZKPush("SIMBATCH", server, timeout=5)
+    term = PushTerminal("SIMBATCH", f"http://127.0.0.1:{server.port}", fp_version=10, poll_delay=1.0)
+    term.start()
+    try:
+        dev.connect(timeout=5)
+        start = time.monotonic()
+        with dev.batch():
+            for pin in range(40, 46):
+                dev.save_user(User(user_id=pin, name=f"U{pin}"), merge=False)
+                dev.save_template(Template(user_id=pin, finger_id=1, template=b"tpl%d" % pin))
+                dev.delete_records("userauthorize", {"Pin": pin})
+        assert time.monotonic() - start < 3.5                # 18 writes: about one poll, not 18
+        assert {int(r["pin"]) for r in term.tables["user"]} >= set(range(40, 46))
+        assert [t.finger_id for t in dev.get_templates(45)] == [1]
+        # a refusal inside the batch is raised at its end; a read waits for the writes before it
+        term.fail["DATA DELETE"] = -27
+        with pytest.raises(DeviceError):
+            with dev.batch():
+                dev.save_user(User(user_id=47, name="U47"), merge=False)
+                dev.delete_records("user", {"Pin": 40})
+                assert dev.get_user(47) is not None          # written before the read
+        term.fail.clear()
+    finally:
+        term.stop()
+
+
+def test_detach_wakes_the_commands_waiting(server):
+    """Unloading the integration detaches the terminal: a command waiting for its answer
+    stops at once (it waited up to the command timeout, 30 s, before)."""
+    import threading
+    dev = ZKPush("SIMDETACH", server, timeout=20)
+    errors = []
+
+    def wait():
+        try:
+            dev.count("user")                              # no terminal polls: never fetched
+        except ZKConnectionError as ex:
+            errors.append(ex)
+    t = threading.Thread(target=wait)
+    start = time.monotonic()
+    t.start()
+    time.sleep(0.2)
+    dev.detach()
+    t.join(5)
+    assert not t.is_alive() and errors and time.monotonic() - start < 3
+    with pytest.raises(ZKConnectionError):                 # and later commands fail at once
+        dev.count("user")

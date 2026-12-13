@@ -1,0 +1,300 @@
+"""The installation in Home Assistant: reference built from the MA500, written to every reader."""
+import asyncio
+import time
+
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pyzkaccess_native.push_emulator import PushTerminal
+
+from custom_components.zkaccess_native import engine
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT
+
+from custom_components.zkaccess_native.const import CONF_PROTOCOL, CONF_PUSH_PORT, CONF_SERIAL, DOMAIN, PROTOCOL_PUSH
+from custom_components.zkaccess_native.installation import installation
+
+
+
+def _free_port():
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _tpl(pin, fid, data, uid=1):
+    return {"Size": len(data), "UID": uid, "Pin": pin, "FingerID": fid, "Valid": 1,
+            "Template": data, "Resverd": 0, "EndTag": 0}
+
+
+async def _settle(hass, inst, entries, rounds=40):
+    """Run the scheduled passes until every reader has been compared."""
+    for _ in range(rounds):
+        for e in entries:
+            await inst.async_pass(e.entry_id)
+        await hass.async_block_till_done()
+        if all(e.entry_id in inst.last for e in entries):
+            return
+        await asyncio.sleep(0.1)
+
+
+@pytest.fixture
+async def two_readers(hass, emulator, monkeypatch, hass_storage):
+    import pyzkaccess_native.push as push
+    monkeypatch.setattr(push, "LATE_ROWS_SECONDS", 0.3)
+    # a 0.6 MA500: Cedric with a card, two fingers recorded as right index (6) / middle (7)
+    st = emulator.state
+    st.data["user"] += [{"UID": 1, "CardNo": 4242, "Pin": 100, "Password": "", "Group": 0, "StartTime": 0,
+                         "EndTime": 0, "Name": "Cedric", "Privilege": 0, "SuperAuthorize": 0}]
+    st.data["templatev10"] += [_tpl(100, 0, b"index", 1), _tpl(100, 1, b"middle", 1)]
+    st.data["userauthorize"] += [{"Pin": 100, "AuthorizeTimezoneId": 1, "AuthorizeDoorId": 1}]
+    push_port = _free_port()
+    term = PushTerminal("SIM0000000010", f"http://127.0.0.1:{push_port}", fp_version=10)
+    term.silent_tables.add("userauthorize")
+    term.start()
+    f34 = MockConfigEntry(domain=DOMAIN, unique_id="SIM0000000010", title="F34",
+                          data={CONF_PROTOCOL: PROTOCOL_PUSH, CONF_SERIAL: "SIM0000000010",
+                                CONF_HOST: "127.0.0.1", CONF_PUSH_PORT: push_port})
+    f34.add_to_hass(hass)
+    a = MockConfigEntry(domain=DOMAIN, unique_id="EMU0000000001", title="MA500",
+                        data={CONF_HOST: "127.0.0.1", CONF_PORT: emulator.port, CONF_PASSWORD: ""})
+    a.add_to_hass(hass)
+    hass_storage[f"{DOMAIN}.{a.entry_id}"] = {"version": 1, "minor_version": 1, "key": f"{DOMAIN}.{a.entry_id}",
+                                              "data": {"fingers": {"100:0": 6, "100:1": 7}}}
+    # both entries are set up with the domain; whichever comes first, the reference comes from the MA500
+    assert await hass.config_entries.async_setup(f34.entry_id)
+    await hass.async_block_till_done()
+    yield a, f34, term, emulator
+    await hass.config_entries.async_unload(a.entry_id)
+    await hass.config_entries.async_unload(f34.entry_id)
+    await hass.async_block_till_done()
+    term.stop()
+
+
+async def test_reference_from_ma500_and_written_to_f34(hass, two_readers):
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    assert inst.ref is not None and inst.ref.person(10)["cards"] == {"0": [4242]}
+    await _settle(hass, inst, [a, f34])
+    # the MA500 holds the reference: aligned at once, nothing rewritten
+    assert a.runtime_data.store.data["sync_state"]["state"] == engine.ALIGNED
+    # the F34 differs (empty): isolated until aligned
+    assert f34.runtime_data.store.data["sync_state"]["state"] == engine.ISOLATED
+    assert not term.tables["user"]
+    await inst.async_pass(f34.entry_id, align=True)
+    assert f34.runtime_data.store.data["sync_state"]["state"] == engine.ALIGNED
+    assert {r["pin"] for r in term.tables["user"]} == {"100"}
+    # fingers written in their physical number on the F34; the MA500 is renumbered too
+    assert sorted(r["fingerid"] for r in term.tables["templatev10"]) == ["6", "7"]
+    await inst.async_pass(a.entry_id)
+    assert sorted(r["FingerID"] for r in emu.state.data["templatev10"] if r["Pin"] == 100) == [6, 7]
+
+
+async def test_reference_change_reaches_every_reader(hass, two_readers):
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    await inst.async_pass(f34.entry_id, align=True)
+    inst.ref.code_set(10, 0, "2468")
+    inst.changed()
+    await inst.async_pass(a.entry_id)
+    await inst.async_pass(f34.entry_id)
+    assert next(r["Password"] for r in emu.state.data["user"] if r["Pin"] == 100) == "2468"
+    assert next(r["password"] for r in term.tables["user"] if r["pin"] == "100") == "2468"
+
+
+async def test_finger_enrolled_on_the_keypad_goes_to_assign(hass, two_readers):
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    emu.state.data["templatev10"].append(_tpl(100, 5, b"rogue", 1))
+    await inst.async_pass(a.entry_id)
+    q = inst.ref.data["quarantine"]
+    assert [(x["kind"], x["user_id"], x["device"]) for x in q] == [("finger", 100, a.entry_id)]
+    assert not [r for r in emu.state.data["templatev10"] if r["Template"] == b"rogue"]
+    # reference file private and restorable
+    await inst.async_save_now()
+    assert inst._store._private
+
+
+async def test_enrollment_requested_from_ha_reaches_the_other_reader(hass, two_readers, hass_ws_client):
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    await inst.async_pass(f34.entry_id, align=True)
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/enroll/start", "entry_id": a.entry_id,
+                        "person": 10, "digit": 0, "physical": 2})
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    # the finger is placed on the MA500 keypad: a new template in a free slot
+    emu.state.data["templatev10"].append(_tpl(100, 0, b"left-middle", 1))
+    coord = a.runtime_data
+    coord._snapshot_at = None
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert coord.enrollment is None
+    finger = inst.ref.finger_at(10, 2)
+    assert finger is not None and "10" in finger["templates"]
+    assert inst.ref.data["quarantine"] == []                     # requested: not to assign
+    await inst.async_pass(a.entry_id)
+    await inst.async_pass(f34.entry_id)
+    assert sorted(r["FingerID"] for r in emu.state.data["templatev10"] if r["Pin"] == 100) == [2, 6, 7]
+    assert sorted(r["fingerid"] for r in term.tables["templatev10"]) == ["2", "6", "7"]
+    assert inst.ref.data["quarantine"] == []
+
+
+def _ws_caller(ws):
+    n = {"id": 100}
+
+    async def call(type_, ok=True, **kw):
+        n["id"] += 1
+        await ws.send_json({"id": n["id"], "type": f"{DOMAIN}/ref/{type_}", **kw})
+        msg = await ws.receive_json()
+        assert msg["success"] is ok, msg
+        return msg.get("result") if ok else msg["error"]
+    return call
+
+
+async def test_panel_api_and_item_states(hass, two_readers, hass_ws_client):
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    call = _ws_caller(await hass_ws_client(hass))
+    state = await call("state")
+    cedric = state["persons"][0]
+    assert cedric["name"] == "Cedric" and [f["finger"] for f in cedric["fingers"]] == [6, 7]
+    # MA500 aligned (ok everywhere), F34 isolated
+    assert {f["status"][a.entry_id] for f in cedric["fingers"]} == {"ok"}
+    assert {f["status"][f34.entry_id] for f in cedric["fingers"]} == {"isolated"}
+    assert [r["state"] for r in state["alerts"]["isolated"]] == ["isolated"]
+    r = await call("reader/align", entry_id=f34.entry_id)
+    assert r["state"] == engine.ALIGNED
+    # a change: pending until written, then ok on both
+    await call("credential/set", person=10, digit=0, code="1357")
+    state = await call("state")
+    cat0 = state["persons"][0]["categories"][0]
+    assert cat0["has_code"] and set(cat0["code_status"].values()) == {"pending"}
+    await inst.async_pass(a.entry_id)
+    await inst.async_pass(f34.entry_id)
+    cat0 = (await call("state"))["persons"][0]["categories"][0]
+    assert set(cat0["code_status"].values()) == {"ok"} and set(cat0["status"].values()) == {"ok"}
+    # a card used by someone else is refused
+    pid = (await call("person/save", name="Cecile"))["person"]
+    err = await call("credential/set", ok=False, person=pid, digit=0, card=4242)
+    assert "already used" in err["message"]
+    # a card added on the F34 goes to assign, then is assigned to Cecile
+    next(r for r in term.tables["user"] if r["pin"] == "100")["cardno"] = "999"
+    await inst.async_pass(f34.entry_id)
+    q = (await call("state"))["quarantine"]
+    assert [(x["kind"], x["card"]) for x in q] == [("card", 999)]
+    await call("quarantine/assign", item=q[0]["id"], person=pid, digit=0)
+    await inst.async_pass(a.entry_id)
+    await inst.async_pass(f34.entry_id)
+    assert next(r for r in emu.state.data["user"] if r["Pin"] == pid * 10)["CardNo"] == 999
+    assert next(r for r in term.tables["user"] if r["pin"] == "100")["cardno"] in ("4242", 4242)
+    # deleting a person deletes it on every reader
+    await call("person/delete", person=pid)
+    await inst.async_pass(a.entry_id)
+    await inst.async_pass(f34.entry_id)
+    assert pid * 10 not in [r["Pin"] for r in emu.state.data["user"]]
+    assert str(pid * 10) not in [r["pin"] for r in term.tables["user"]]
+
+
+async def test_access_switch_acts_on_every_reader(hass, two_readers):
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    await inst.async_pass(f34.entry_id, align=True)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.ma500_access_cedric").state == "on"
+    assert hass.states.get("switch.f34_access_cedric").state == "on"
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.ma500_access_cedric"}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.f34_access_cedric").state == "off"
+    await inst.async_pass(a.entry_id)
+    await inst.async_pass(f34.entry_id)
+    assert not [r for r in emu.state.data["userauthorize"] if r["Pin"] == 100]
+    assert not [r for r in term.tables["userauthorize"] if r["pin"] == "100"]
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.f34_access_cedric"}, blocking=True)
+    await inst.async_pass(a.entry_id)
+    await inst.async_pass(f34.entry_id)
+    assert [r["AuthorizeDoorId"] for r in emu.state.data["userauthorize"] if r["Pin"] == 100] == [1]
+    assert [r["pin"] for r in term.tables["userauthorize"]] == ["100"]
+
+
+async def test_enrollment_on_the_push_terminal_uses_its_upload(hass, two_readers, hass_ws_client, monkeypatch):
+    """F34 enrolment (bug 13/12: far too slow, then lost): the terminal refuses queries
+    while its menu is open; the template it uploads is used at once. The MA500 gets the
+    finger without waiting for the terminal, which gets it once it answers again."""
+    import base64
+    import importlib
+    inst_mod = importlib.import_module("custom_components.zkaccess_native.installation")
+    monkeypatch.setattr(inst_mod, "ENROLL_RETRY_STEP", 0.05)
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    await inst.async_pass(f34.entry_id, align=True)
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/enroll/start", "entry_id": f34.entry_id,
+                        "person": 10, "digit": 0, "physical": 8})
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    temp = msg["result"]["temp"]
+    # In the terminal's menu: UserID temp created, finger placed; every request refused.
+    term.enroll(temp, 0, template=base64.b64encode(b"right-ring-v10").decode())
+    for verb in ("DATA QUERY", "DATA UPDATE", "DATA DELETE"):
+        term.fail[verb] = -27
+    coord = f34.runtime_data
+    from homeassistant.helpers.dispatcher import async_dispatcher_connect
+    from homeassistant.helpers.json import json_bytes
+    from custom_components.zkaccess_native.helpers import signal_changed
+    sent = []
+    async_dispatcher_connect(hass, signal_changed(f34.entry_id), lambda extra=None: sent.append(extra))
+    started = time.monotonic()
+    for _ in range(50):
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+        if inst.ref.finger_at(10, 8):
+            break
+        await asyncio.sleep(0.05)
+    finger = inst.ref.finger_at(10, 8)
+    assert finger is not None and base64.b64decode(finger["templates"]["10"]) == b"right-ring-v10"
+    assert coord.enrollment is None
+    assert time.monotonic() - started < 5                # no waiting for the terminal's menu
+    done = [m["enroll"] for m in sent if isinstance(m, dict) and "enroll" in m]
+    assert done and done[-1]["state"] == "done"
+    json_bytes(done[-1])                                  # the panel gets it (bug 13/12: not serializable)
+    await inst.async_pass(a.entry_id)                    # the MA500 does not wait for the terminal
+    assert any(r["Pin"] == 100 and r["FingerID"] == 8 for r in emu.state.data["templatev10"])
+    assert not coord.enrollment_collecting
+    assert await inst.async_pass(f34.entry_id) is None    # still in the menu: the pass fails, retried
+    term.fail.clear()                                     # menu left: the terminal answers again
+    await inst.async_pass(f34.entry_id)
+    assert not any(r["pin"] == str(temp) for r in term.tables["user"])
+    assert ("100", "8") in {(r["pin"], r["fingerid"]) for r in term.tables["templatev10"]}
+    assert inst.ref.data["quarantine"] == []
+    assert inst.reader_state(coord)["state"] == "aligned"
+
+
+async def test_activity_on_the_readers_is_reported(hass, two_readers):
+    """The panel shows at the top right what runs on the readers (request 13/12)."""
+    from homeassistant.helpers.dispatcher import async_dispatcher_connect
+    from custom_components.zkaccess_native.installation import SIGNAL_INSTALLATION
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    seen = []
+    async_dispatcher_connect(hass, SIGNAL_INSTALLATION,
+                             lambda: seen.append({c.config_entry.entry_id: inst.reader_state(c)["activity"]
+                                                  for c in inst.readers.values()}))
+    inst.ref.person_save(10, "Cedric B", None)
+    inst.changed()
+    assert {inst.reader_state(c)["activity"] for c in inst.readers.values()} == {"sync"}   # planned
+    for _ in range(100):
+        await asyncio.sleep(0.1)
+        await hass.async_block_till_done()
+        if not any(inst.reader_state(c)["activity"] for c in inst.readers.values()):
+            break
+    assert not any(inst.reader_state(c)["activity"] for c in inst.readers.values())
+    assert any(s.get(f34.entry_id) == "sync" for s in seen)                 # told while it ran
+    assert {u["Name"] for u in emu.state.data["user"] if u["Pin"] == 100} == {"Cedric B"}

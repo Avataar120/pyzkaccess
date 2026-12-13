@@ -84,6 +84,36 @@ class Numbering:
         return user_id - EXTRA_CARD_BASE if self.card_slot(user_id) else user_id
 
 
+def clean_categories(categories: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Checked copy of the action categories (digit -> settings). Category 0 always exists."""
+    clean: dict[str, dict[str, Any]] = {}
+    for digit, cat in categories.items():
+        if not str(digit).isdigit() or not 0 <= int(digit) <= 9:
+            raise SafetyError(f"invalid category digit {digit}")
+        ctype = "open" if str(digit) == "0" else cat.get("type", "custom")
+        if ctype not in CATEGORY_TYPES:
+            raise SafetyError(f"unknown category type {ctype}")
+        name = (cat.get("name") or ctype.capitalize()).strip()[:32]
+        second = cat.get("second")
+        entry = {"type": ctype, "name": name, "relay": bool(cat.get("relay")),
+                 "second": None if second in (None, "") else int(second)}
+        if ctype == "toggle":
+            if not cat.get("entity_id"):
+                raise SafetyError(f"toggle category {digit} needs an entity")
+            entry.update(entity_id=str(cat["entity_id"]), on=int(cat["on"]), off=int(cat["off"]))
+        clean[str(digit)] = entry
+    clean.setdefault("0", {"type": "open", "name": "Open", "relay": True, "second": None})
+    for digit, cat in clean.items():
+        if cat["second"] is not None and str(cat["second"]) not in clean:
+            raise SafetyError(f"second presentation of {digit} points to an unknown category")
+        if cat["type"] == "toggle":
+            for key in ("on", "off"):
+                target = clean.get(str(cat[key]))
+                if target is None or target["type"] == "toggle":
+                    raise SafetyError(f"toggle category {digit}: '{key}' must be a non-toggle category")
+    return clean
+
+
 class AccessManager:
     """Device operations for one configured device."""
 
@@ -748,31 +778,7 @@ class AccessManager:
 
     # -------------------------------------------------------------- categories
     def categories_save(self, categories: dict[str, dict[str, Any]], second_window: float | None) -> None:
-        clean: dict[str, dict[str, Any]] = {}
-        for digit, cat in categories.items():
-            if not str(digit).isdigit() or not 0 <= int(digit) <= 9:
-                raise SafetyError(f"invalid category digit {digit}")
-            ctype = "open" if digit == "0" else cat.get("type", "custom")
-            if ctype not in CATEGORY_TYPES:
-                raise SafetyError(f"unknown category type {ctype}")
-            name = (cat.get("name") or ctype.capitalize()).strip()[:32]
-            second = cat.get("second")
-            entry = {"type": ctype, "name": name, "relay": bool(cat.get("relay")),
-                     "second": None if second in (None, "") else int(second)}
-            if ctype == "toggle":
-                if not cat.get("entity_id"):
-                    raise SafetyError(f"toggle category {digit} needs an entity")
-                entry.update(entity_id=str(cat["entity_id"]), on=int(cat["on"]), off=int(cat["off"]))
-            clean[str(digit)] = entry
-        clean.setdefault("0", {"type": "open", "name": "Open", "relay": True, "second": None})
-        for digit, cat in clean.items():
-            if cat["second"] is not None and str(cat["second"]) not in clean:
-                raise SafetyError(f"second presentation of {digit} points to an unknown category")
-            if cat["type"] == "toggle":
-                for key in ("on", "off"):
-                    target = clean.get(str(cat[key]))
-                    if target is None or target["type"] == "toggle":
-                        raise SafetyError(f"toggle category {digit}: '{key}' must be a non-toggle category")
+        clean = clean_categories(categories)
         old = self.store.categories
         self.store.data["categories"] = clean
         if second_window is not None:

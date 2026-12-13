@@ -14,18 +14,18 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
-from pyzkaccess_native import User
+from pyzkaccess_native import SafetyError, User
 
-from . import websocket
+from . import websocket, websocket_ref
 
 #: Actions that create, change or list the device users: administrators only.
 ADMIN_SERVICES = ("set_user", "delete_user", "grant", "revoke", "list_users")
-from .const import CONF_COPY_FROM, CONF_PROTOCOL, CONF_PUSH_PORT, DEFAULT_PUSH_PORT, DOMAIN, PROTOCOL_PUSH
+from .const import CONF_PROTOCOL, CONF_PUSH_PORT, DEFAULT_PUSH_PORT, DOMAIN, PROTOCOL_PUSH
 from .coordinator import ZKCoordinator
-from .copy_people import async_copy_people
 from .repairs import note_setup_done, note_setup_waiting
 from .push_server import push_servers
 from .panel import async_register_panel, async_unregister_panel
+from .installation import installation
 from .store import AccessStore
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.EVENT, Platform.SENSOR, Platform.SWITCH]
@@ -75,6 +75,7 @@ def _coordinator(hass: HomeAssistant, device_id: str) -> ZKCoordinator:
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the services and the panel API once for all devices."""
     websocket.async_register(hass)
+    websocket_ref.async_register(hass)
 
     async def handle(call: ServiceCall):
         coord = _coordinator(hass, call.data[ATTR_DEVICE_ID])
@@ -82,6 +83,24 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         d = call.data
         service = call.service
 
+        inst = installation(hass)
+        if service in ("set_access", "rename_person") and inst.ref is not None:
+            # 0.7: the person is changed in the reference, then on every reader.
+            if str(d["person"]) not in inst.ref.persons:
+                raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unknown_person",
+                                             translation_placeholders={"person": str(d["person"])})
+            def change(ref):
+                try:
+                    if service == "rename_person":
+                        ref.person_save(d["person"], d["name"], ref.person(d["person"]).get("ha_person"))
+                    elif "category" in d:
+                        ref.category_enable(d["person"], d["category"], d["enabled"])
+                    else:
+                        ref.person_enable(d["person"], d["enabled"])
+                except SafetyError as ex:
+                    raise ServiceValidationError(str(ex)) from ex
+            await inst.async_change(change)      # answers once the readers hold the change
+            return None
         if service == "set_access":
             person = d["person"]
             if not any(p["num"] == person for p in (coord.snapshot or {}).get("persons", [])):
@@ -163,13 +182,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ZKConfigEntry) -> bool:
         note_setup_done(hass, entry)
     entry.runtime_data = coordinator
     await coordinator.async_setup_schedules()
+    await installation(hass).async_register(coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     integration = await async_get_integration(hass, DOMAIN)
     await async_register_panel(hass, str(integration.version), store.data.get("panel_title"))
     entry.async_on_unload(entry.add_update_listener(_reload))
-    if entry.data.get(CONF_COPY_FROM):
-        # people of another reader chosen at the end of the set-up
-        entry.async_create_background_task(hass, async_copy_people(hass, entry), "zkaccess_native copy people")
     return True
 
 

@@ -9,6 +9,8 @@ from pyzkaccess_native import Template, User, ZKAccess
 from custom_components.zkaccess_native import coordinator as zk_coordinator
 from custom_components.zkaccess_native import journal as zk_journal
 from custom_components.zkaccess_native.const import DOMAIN
+from custom_components.zkaccess_native.installation import installation
+from conftest import remigrate
 
 CATEGORIES = {"0": {"type": "open", "name": "Open", "relay": True},
               "9": {"type": "custom", "name": "Close + arm", "relay": True}}
@@ -39,7 +41,7 @@ async def setup(hass: HomeAssistant, emulator, hass_ws_client):
             dev.save_template(Template(user_id=100, finger_id=f, template=b * 600))
         dev.save_user(User(user_id=130, name="Bob"))
         dev.save_template(Template(user_id=130, finger_id=0, template=b"Z" * 600))
-    await call("state", refresh=True)
+    await remigrate(hass, entry)
     yield entry, call
     await hass.config_entries.async_unload(entry.entry_id)
 
@@ -83,64 +85,34 @@ async def test_move_to_another_category_is_verified(hass, emulator, setup):
     entry, call = setup
     await call("finger/update", user_id=100, finger_id=2, digit=9, physical=6)
     templates, wrong = device(emulator)
-    assert templates == {100: {0: b"A", 1: b"B", 3: b"D"}, 109: {0: b"C"}, 130: {0: b"Z"}}
+    assert templates == {100: {0: b"A", 1: b"B", 3: b"D"}, 109: {6: b"C"}, 130: {0: b"Z"}}
     assert wrong == []
-    coord = entry.runtime_data
-    assert not coord.manager.journal.exists()
-    assert coord.store.physical_finger(109, 0) == 6
+    assert entry.runtime_data.store.physical_finger(109, 6) == 6
+    assert installation(hass).reader_state(entry.runtime_data)["state"] == "aligned"
 
 
-async def test_move_interrupted_is_put_back(hass, emulator, setup, monkeypatch):
-    """The device drops the connection after the source fingerprints were deleted, before
-    they are written back: the journal puts everything back (at once, or at the next poll)."""
+async def test_move_interrupted_is_finished_at_the_next_pass(hass, emulator, setup, monkeypatch):
+    """The device drops the connection while the fingerprint is rewritten: the reader
+    stays behind the reference and the next pass finishes the job."""
     entry, call = setup
     state = emulator.state
-    armed = {"deleted": False, "fired": False}
-    real_delete, real_set = state.delete_data, state.set_data
-
-    def delete_data(payload):
-        real_delete(payload)
-        if state.table_by_index(payload[0]).name == "templatev10":
-            armed["deleted"] = True
+    armed = {"fired": False}
+    real_set = state.set_data
 
     def set_data(payload):
-        if armed["deleted"] and not armed["fired"] and state.table_by_index(payload[0]).name == "templatev10":
+        if not armed["fired"] and state.table_by_index(payload[0]).name == "templatev10":
             armed["fired"] = True
             raise ConnectionError("device froze")
         real_set(payload)
-    monkeypatch.setattr(state, "delete_data", delete_data)
     monkeypatch.setattr(state, "set_data", set_data)
 
-    await call("finger/update", ok=False, user_id=100, finger_id=2, digit=9)
+    await call("finger/update", user_id=100, finger_id=2, digit=9)
     assert armed["fired"]
-    coord = entry.runtime_data
-    for _ in range(3):        # put back during the failed operation, or by the next poll
-        if not coord.manager.journal.exists():
-            break
-        coord._journal_retry_at = 0
-        await poll(hass, entry)
-    assert not coord.manager.journal.exists()
+    inst = installation(hass)
+    await inst.async_pass(entry.entry_id)
     templates, wrong = device(emulator)
-    assert templates == BEFORE and wrong == []
-    assert 109 not in users(emulator)          # created by the operation: removed again
-
-
-async def test_unexpected_result_is_put_back(hass, emulator, setup, monkeypatch):
-    """A firmware that silently drops a fingerprint while rewriting: detected, put back."""
-    entry, call = setup
-    client = entry.runtime_data.client
-    real = client.move_template
-
-    def lossy(user_id, finger_id, to_user_id, to_finger_id=None):
-        slot = real(user_id, finger_id, to_user_id, to_finger_id)
-        client.delete_templates(user_id, 0)                     # loss in scope: must be detected
-        return slot
-    monkeypatch.setattr(client, "move_template", lossy)
-    error = await call("finger/update", ok=False, user_id=100, finger_id=2, digit=9)
-    assert "put back" in error
-    templates, wrong = device(emulator)
-    assert templates[100] == BEFORE[100] and 109 not in templates and wrong == []
-    assert not entry.runtime_data.manager.journal.exists()
+    assert templates[109] == {2: b"C"} and 2 not in templates[100] and wrong == []
+    assert inst.reader_state(entry.runtime_data)["state"] == "aligned"
 
 
 async def test_journal_left_by_a_crash_is_settled(hass, emulator, setup, notes):
@@ -193,19 +165,3 @@ async def test_identify_restore_falls_back_to_journal(hass, emulator, setup):
     assert not coord.manager.journal.exists()
     templates, wrong = device(emulator)
     assert templates == BEFORE and wrong == []
-
-
-async def test_lost_fingerprints_alert(hass, emulator, setup, notes):
-    entry, call = setup
-    # Changes made through the panel do not alert.
-    await call("finger/delete", user_id=100, finger_id=3)
-    await entry.runtime_data.async_refresh_snapshot()
-    await hass.async_block_till_done()
-    assert not any(k.endswith("_lost") for k in notes)
-    # A fingerprint deleted behind Home Assistant's back does.
-    with ZKAccess("127.0.0.1", emulator.port) as dev:
-        dev.delete_templates(130)
-    await entry.runtime_data.async_refresh_snapshot()
-    await hass.async_block_till_done()
-    message = next(m for k, m in notes.items() if k.endswith("_lost"))
-    assert "UserID 130, finger slot 0" in message and "100" not in message
