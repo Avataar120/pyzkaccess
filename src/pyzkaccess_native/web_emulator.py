@@ -26,6 +26,42 @@ from typing import Any, Dict, List, Optional
 from . import web as zkweb
 
 
+class _Server(ThreadingHTTPServer):
+    """Rebinds its port at once after a restart and drops its connections when it stops,
+    like a terminal that reboots (macOS refuses the port while old connections live)."""
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self.connections: set = set()
+        super().__init__(*args, **kwargs)
+
+    def server_bind(self) -> None:
+        if hasattr(socket, "SO_REUSEPORT"):
+            try:
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+            except OSError:
+                pass
+        super().server_bind()
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        self.connections.add(request)
+        super().process_request(request, client_address)
+
+    def shutdown_request(self, request: Any) -> None:
+        self.connections.discard(request)
+        super().shutdown_request(request)
+
+    def drop_connections(self) -> None:
+        for conn in list(self.connections):
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            conn.close()
+        self.connections.clear()
+
+
 def _select(name: str, choices: Dict[str, str], current: str) -> str:
     opts = "".join(f"<option value={v} {'selected' if v == current else ''}>{html.escape(label)}"
                    for v, label in choices.items())
@@ -79,9 +115,7 @@ class WebSimulator:
 
         class Handler(_Handler):
             simulator = sim
-        ThreadingHTTPServer.allow_reuse_address = True
-        self._httpd = ThreadingHTTPServer(("", self.port), Handler)
-        self._httpd.daemon_threads = True
+        self._httpd = _Server(("", self.port), Handler)
         threading.Thread(target=self._httpd.serve_forever, name="websim", daemon=True).start()
         self._sync_push()
 
@@ -89,6 +123,7 @@ class WebSimulator:
         if self._httpd:
             self._httpd.shutdown()
             self._httpd.server_close()
+            self._httpd.drop_connections()
             self._httpd = None
 
     def restart(self) -> None:
