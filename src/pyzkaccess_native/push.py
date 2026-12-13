@@ -749,8 +749,20 @@ class ZKPush(ZKAccess):
         deadline = time.monotonic() + LATE_ROWS_SECONDS
         while (cmd.result or 0) > len(cmd.lines) and time.monotonic() < deadline:
             time.sleep(0.05)
+        received = len(cmd.lines)
         rows = [self._decode(name, wire, line) for line in list(cmd.lines)]
         rows = [r for r in rows if r is not None]
+        if not where:
+            if (cmd.result or 0) > received:
+                # The F34 Lite announces its userauthorize records (Return=<count>) but never
+                # posts them: the table cannot be read back. Say so instead of passing an
+                # empty table off as "no rights" (a sync or restore would then erase them).
+                if name not in self.incomplete_tables:
+                    _LOG.warning("%s: table %s announced %s record(s), %s received: content unknown",
+                                 self.serial, name, cmd.result, received)
+                self.incomplete_tables.add(name)
+            else:
+                self.incomplete_tables.discard(name)
         if where:  # the terminal filters, this guards firmware that ignore a condition
             rows = [r for r in rows if all(r.get(k) == v for k, v in where.items() if k in r)]
         wanted = [f for f in (fields or table.field_names) if f in table.field_names]

@@ -39,10 +39,14 @@ def _input(name: str, value: str, kind: str = "text") -> str:
 class WebSimulator:
     def __init__(self, serial: str = "SIM0000000001", password: str = zkweb.FACTORY_PASSWORD,
                  protocol: int = zkweb.PROTOCOL_BEST, push: Any = None, port: int = 0,
-                 restart_seconds: float = 1.0, lock_seconds: float = 120.0):
+                 restart_seconds: float = 1.0, lock_seconds: float = 120.0,
+                 change_required: bool = False):
         self.serial = serial
         self.user = zkweb.DEFAULT_USER
         self.password = password
+        #: like a terminal fresh from factory: logs in once, then blocks every page but the
+        #: password-change one until a new password is set
+        self.change_required = change_required
         self.protocol = protocol
         self.device = zkweb.DEVICE_AC_PUSH
         self.server = ""
@@ -217,6 +221,7 @@ class WebSimulator:
                 return failed
             self.calls.append(("password", True))
             self.password = new
+            self.change_required = False     # the terminal is usable again
             return ok
         return failed
 
@@ -266,6 +271,9 @@ class _Handler(BaseHTTPRequestHandler):
             sim.sessions.pop(sid or "", None)
             return self._send(302, "", {"Location": "/login.html"})
         if sid is None:
+            return self._send(302, "", {"Location": "/login.html"})
+        if sim.change_required and path.lstrip("/") not in ("start.html", "chgpwd.html"):
+            # a terminal that insists on a new password bounces every other page to login
             return self._send(302, "", {"Location": "/login.html"})
         page = sim.page(path.lstrip("/"), sim.sessions[sid])
         if page is None:

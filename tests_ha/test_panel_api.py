@@ -91,15 +91,19 @@ async def test_enrollment_unassigned_and_fingers(hass: HomeAssistant, emulator, 
     garage = next(c for c in bob["categories"] if c["digit"] == 8)
     assert garage["fingers"] == [{"finger_id": 0, "size": 32, "physical": 6}]
 
-    await call("finger/update", user_id=128, finger_id=0, physical=7)   # integration-side change only
+    placed = await call("finger/update", user_id=128, finger_id=0, physical=7)  # rewrites FingerID on the device
+    assert placed == [128, 7]
     bob = (await call("state"))["snapshot"]["persons"][0]
-    assert next(c for c in bob["categories"] if c["digit"] == 8)["fingers"][0]["physical"] == 7
-    await call("finger/update", user_id=128, finger_id=0, physical=None)  # unplace
+    assert next(c for c in bob["categories"] if c["digit"] == 8)["fingers"][0] == {
+        "finger_id": 7, "size": 32, "physical": 7}
+    with ZKAccess("127.0.0.1", emulator.port) as dev:   # the device really moved the template to slot 7
+        assert [t.finger_id for t in dev.get_templates(128)] == [7]
+    await call("finger/update", user_id=128, finger_id=7, physical=None)  # unplace (finger stays where it is)
     bob = (await call("state"))["snapshot"]["persons"][0]
     assert next(c for c in bob["categories"] if c["digit"] == 8)["fingers"][0]["physical"] is None
-    await call("finger/update", user_id=128, finger_id=0, physical=6)
+    await call("finger/update", user_id=128, finger_id=7, physical=6)
 
-    moved = await call("finger/update", user_id=128, finger_id=0, digit=0)
+    moved = await call("finger/update", user_id=128, finger_id=6, digit=0)
     assert moved == [120, 0]
     bob = (await call("state"))["snapshot"]["persons"][0]
     assert next(c for c in bob["categories"] if c["digit"] == 0)["fingers"][0]["physical"] == 6
@@ -117,6 +121,31 @@ async def test_enrollment_unassigned_and_fingers(hass: HomeAssistant, emulator, 
 
     await call("person/delete", person=12)
     assert (await call("state", refresh=True))["snapshot"]["persons"] == []
+
+
+async def test_finger_place_renumbers_and_swaps(hass: HomeAssistant, emulator, setup):
+    entry, call = setup
+    await call("categories/save", categories={"0": {"type": "open", "name": "Open", "relay": True}})
+    await call("person/save", person=12, name="Bob")
+    with ZKAccess("127.0.0.1", emulator.port) as dev:   # two fingers at keypad slots 0 and 1
+        dev.save_template(Template(user_id=120, finger_id=0, template=b"A" * 32))
+        dev.save_template(Template(user_id=120, finger_id=1, template=b"B" * 32))
+    await call("state", refresh=True)
+
+    def dev_slots():
+        with ZKAccess("127.0.0.1", emulator.port) as dev:
+            return {t.finger_id: t.template[:1] for t in dev.get_templates(120)}
+
+    # Assign slot 0 -> physical 6 (free): the device rewrites the FingerID to 6.
+    assert await call("finger/update", user_id=120, finger_id=0, physical=6) == [120, 6]
+    assert dev_slots() == {6: b"A", 1: b"B"}
+    # Assign slot 1 -> physical 6 (held by A, already aligned): swap. B takes slot 6, A yields its label.
+    assert await call("finger/update", user_id=120, finger_id=1, physical=6) == [120, 6]
+    assert dev_slots() == {6: b"B", 1: b"A"}
+    fingers = {f["finger_id"]: f["physical"]
+               for c in (await call("state", refresh=True))["snapshot"]["persons"][0]["categories"]
+               for f in c["fingers"]}
+    assert fingers == {6: 6, 1: None}   # B (slot 6) = physical 6 ; A displaced to slot 1, unlabelled
 
 
 async def test_door_and_backups(hass: HomeAssistant, emulator, setup):
@@ -251,7 +280,9 @@ async def test_identify_finger(hass: HomeAssistant, emulator, setup):
     assert found["current_physical"] is None and found["digit"] == 8
     assert fingers(await call("state"), 128) == {0: None}
     await call("finger/update", user_id=128, finger_id=0, physical=3)   # the panel's "Confirm"
-    assert fingers(await call("state"), 128) == {0: 3}
+    assert fingers(await call("state"), 128) == {3: 3}      # FingerID rewritten to the physical finger
+    with ZKAccess("127.0.0.1", emulator.port) as dev:
+        assert [t.finger_id for t in dev.get_templates(128)] == [3]
     # Identified again: the current finger is reported (the panel's default choice).
     await call("identify/start", person=12)
     emulator.state.push_event(14, user_id=128)

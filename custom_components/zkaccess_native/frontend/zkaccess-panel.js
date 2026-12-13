@@ -52,6 +52,11 @@ const I18N = {
     place_finger: "place the finger <b>3 times</b>", eq_person_cat: "= person <b>{p}</b> + category <b>{d} ({c})</b>",
     start: "Start", waiting: "Waiting for the new fingerprint on the device…", enrolled: "Fingerprint enrolled.",
     timeout: "No new fingerprint after 5 minutes. Try again.",
+    push_on_terminal: "On the terminal:", push_menu: "Menu (M/OK)", push_users: "User Mgt.", push_new: "New User",
+    push_user_id: "User ID", push_finger: "Fingerprint", push_any_finger: "any finger",
+    push_back: "then go back to the home screen (Back key) to save",
+    push_note: "As soon as the fingerprint is saved on the terminal, Home Assistant moves it to <b>{f}</b> of {who} and deletes UserID {t}.",
+    push_moving: "Fingerprint seen on UserID {t}: moving it…", enroll_error: "The fingerprint could not be moved: {e}",
     card_wait: "Present the card to the reader…", card_detected: "Card detected", unknown_to_device: "Unknown to the device",
     enter_card: "…or type the card number", card_missing: "Present a card on the reader or type its number.", write_device: "Write to device",
     code_title: "Keypad code — {c}", code_label: "Code (1 to 6 digits)",
@@ -88,6 +93,8 @@ const I18N = {
     restore_title: "Restore {name}", merge: "Merge (add and update)", replace_all: "Replace (exact copy)",
     restore_help: "A backup of the current state is made first.",
     general: "General", notify_keypad: "Notify when a user is added on the keypad",
+    sync_readers: "Keep the other readers in sync (users, cards, codes, rights; fingerprints only to readers with the same algorithm)",
+    sync_with: "Synced with", sync_no_fp: "no fingerprints", sync_numbering_warn: "A reader uses a different numbering scheme and cannot be synced.",
     autosave: "Changes are saved at once.",
     maintenance: "Maintenance", nightly_restart: "Reboot the reader every night at 04:00 (after the clock sync and backup)",
     slow_restart: "Reboot the reader when it answers slowly (over 0.5 s, measured every hour; at most every 6 h)",
@@ -170,6 +177,11 @@ const I18N = {
     place_finger: "posez le doigt <b>3 fois</b>", eq_person_cat: "= personne <b>{p}</b> + catégorie <b>{d} ({c})</b>",
     start: "Commencer", waiting: "En attente de la nouvelle empreinte sur le lecteur…", enrolled: "Empreinte enregistrée.",
     timeout: "Aucune nouvelle empreinte après 5 minutes. Réessayez.",
+    push_on_terminal: "Sur le terminal :", push_menu: "Menu (M/OK)", push_users: "Utilisateurs", push_new: "Nouveau",
+    push_user_id: "ID utilisateur", push_finger: "Empreinte", push_any_finger: "n'importe quel doigt",
+    push_back: "puis revenez à l'écran d'accueil (touche Retour) pour enregistrer",
+    push_note: "Dès que l'empreinte est enregistrée sur le terminal, Home Assistant la déplace sur <b>{f}</b> de {who} et supprime l'UserID {t}.",
+    push_moving: "Empreinte vue sur l'UserID {t} : déplacement en cours…", enroll_error: "L'empreinte n'a pas pu être déplacée : {e}",
     card_wait: "Passez la carte devant le lecteur…", card_detected: "Carte détectée", unknown_to_device: "Inconnue du lecteur",
     enter_card: "…ou tapez le numéro de la carte", card_missing: "Passez une carte sur le lecteur ou tapez son numéro.", write_device: "Écrire dans le lecteur",
     code_title: "Code clavier — {c}", code_label: "Code (1 à 6 chiffres)",
@@ -206,6 +218,8 @@ const I18N = {
     restore_title: "Restaurer {name}", merge: "Fusionner (ajoute et met à jour)", replace_all: "Remplacer (copie exacte)",
     restore_help: "Une sauvegarde de l'état actuel est faite avant.",
     general: "Général", notify_keypad: "Notifier quand un utilisateur est ajouté au clavier",
+    sync_readers: "Synchroniser les autres lecteurs (utilisateurs, cartes, codes, droits ; empreintes seulement vers les lecteurs de même algorithme)",
+    sync_with: "Synchronisé avec", sync_no_fp: "sans empreintes", sync_numbering_warn: "Un lecteur utilise un schéma de numérotation différent et ne peut pas être synchronisé.",
     autosave: "Les modifications sont enregistrées immédiatement.",
     maintenance: "Maintenance", nightly_restart: "Redémarrer le lecteur chaque nuit à 4 h (après la mise à l'heure et la sauvegarde)",
     slow_restart: "Redémarrer le lecteur s'il répond lentement (plus de 0,5 s, mesuré chaque heure ; au plus toutes les 6 h)",
@@ -497,7 +511,8 @@ class ZkAccessPanel extends HTMLElement {
     } else if (msg.kind === "changed") {
       if (msg.entry_id && msg.entry_id !== this._s.entryId) return;   // another reader
       if (msg.enroll && this._s.modal?.kind === "enroll") {
-        this._s.modal.step = msg.enroll.state === "done" ? "done" : "timeout";
+        this._s.modal.step = ["done", "error"].includes(msg.enroll.state) ? msg.enroll.state : "timeout";
+        this._s.modal.error = msg.enroll.error || null;
       }
       if (msg.identify && this._s.modal?.kind === "identify") {
         Object.assign(this._s.modal, { id: msg.identify });
@@ -553,9 +568,9 @@ class ZkAccessPanel extends HTMLElement {
       }
       case "finger-place": {
         const physical = el.value === "" ? null : Number(el.value);
-        await this.call("finger/update", { user_id: Number(d.u), finger_id: Number(d.f), physical });
+        const r = await this.call("finger/update", { user_id: Number(d.u), finger_id: Number(d.f), physical });
         if (s.finger && s.finger.user_id === Number(d.u) && s.finger.finger_id === Number(d.f)) {
-          s.finger = physical == null ? null : { ...s.finger, physical };
+          s.finger = physical == null ? null : { user_id: r[0], finger_id: r[1], physical };
         }
         await this.refresh(); return;
       }
@@ -572,7 +587,7 @@ class ZkAccessPanel extends HTMLElement {
       case "enroll-start": {
         const m = s.modal; m.digit = Number(this.shadowRoot.querySelector("input[name=cat]:checked")?.value ?? 0);
         const r = await this.call("enroll/start", { person: m.person, digit: m.digit, physical: m.physical });
-        m.user_id = r.user_id; m.step = "wait"; break;
+        m.user_id = r.user_id; m.temp = r.temp ?? null; m.step = "wait"; break;
       }
       case "enroll-cancel": if (s.modal?.step === "wait") await this.ws("enroll/cancel").catch(() => {}); s.modal = null; await this.refresh(); return;
       case "learn-card": s.modal = { kind: "card", person: d.p ? Number(d.p) : (s.person ?? this.persons()[0]?.num ?? null),
@@ -851,11 +866,14 @@ class ZkAccessPanel extends HTMLElement {
     const st = this._s.state;
     const keep = Number(this.val("bk-keep")) || st?.settings?.backup?.keep || 30;
     const poll = Number((this.val("poll-interval") || "").replace(",", ".")) || st?.settings?.poll_interval || 1;
-    await this.call("settings/save", {
+    const payload = {
       backup: { on_change: this.chk("bk-change"), nightly: this.chk("bk-nightly"), keep: Math.min(500, Math.max(1, Math.round(keep))) },
       notify_keypad: this.chk("notify-keypad"), panel_title: this.val("panel-title"),
       maintenance: { nightly_restart: this.chk("mt-nightly"), slow_restart: this.chk("mt-slow") },
-      poll_interval: Math.min(3, Math.max(0.3, poll)) }, this.t("saved"));
+      poll_interval: Math.min(3, Math.max(0.3, poll)) };
+    // The sync checkbox exists only when there are at least two readers.
+    if (this.shadowRoot.getElementById("sync-readers")) payload.sync = this.chk("sync-readers");
+    await this.call("settings/save", payload, this.t("saved"));
     await this.refresh();
   }
 
@@ -958,7 +976,7 @@ class ZkAccessPanel extends HTMLElement {
     }
     root.querySelectorAll("select[id^=ct-type-]").forEach((sel) => sel.addEventListener("change", () => {
       const row = root.getElementById("ct-toggle-" + sel.id.slice(8)); if (row) row.hidden = sel.value !== "toggle"; }));
-    for (const id of ["bk-change", "bk-nightly", "bk-keep", "notify-keypad", "panel-title", "poll-interval", "mt-nightly", "mt-slow"]) {
+    for (const id of ["bk-change", "bk-nightly", "bk-keep", "notify-keypad", "panel-title", "poll-interval", "mt-nightly", "mt-slow", "sync-readers"]) {
       const el = root.getElementById(id);
       if (el) el.addEventListener("change", () => this.saveSettings().catch(() => {}));
     }
@@ -1312,6 +1330,14 @@ class ZkAccessPanel extends HTMLElement {
       <div class="side"><section class="card"><h2>${this.t("general")}</h2>
         <label class="field" style="margin-bottom:12px">${this.t("panel_title")}<input id="panel-title" maxlength="40" placeholder="${esc(this.t("title"))}" value="${esc(st?.settings?.panel_title || "")}"></label>
         <label class="chk"><input type="checkbox" id="notify-keypad" ${st?.settings?.notify_keypad !== false ? "checked" : ""}>${this.t("notify_keypad")}</label>
+        ${(() => {
+          const peers = st?.settings?.sync_readers || [];
+          if (!peers.length) return "";
+          const list = peers.map((p) => esc(p.title) + (!p.same_numbering ? " ⚠" : (p.same_algorithm ? "" : " (" + this.t("sync_no_fp") + ")"))).join(", ");
+          const warn = peers.some((p) => !p.same_numbering) ? `<div class="muted" style="margin-top:4px">⚠ ${this.t("sync_numbering_warn")}</div>` : "";
+          return `<label class="chk" style="margin-top:6px"><input type="checkbox" id="sync-readers" ${st?.settings?.sync ? "checked" : ""}>${this.t("sync_readers")}</label>
+        <div class="muted" style="margin-top:4px">${this.t("sync_with")} : ${list}</div>${warn}`;
+        })()}
         <label class="field" style="margin-top:12px">${this.t("poll_interval")}<input id="poll-interval" type="number" min="0.3" max="3" step="0.1" value="${st?.settings?.poll_interval ?? 1}" style="width:100px"></label>
         <span class="muted">${this.t("poll_help")}</span>
         <hr style="border:0;border-top:3px solid color-mix(in srgb, var(--zk-muted) 55%, transparent);margin:26px 0 18px">
@@ -1366,9 +1392,22 @@ class ZkAccessPanel extends HTMLElement {
       } else {
         const digits = String(m.user_id).split("").map((c) => `<span class="key big">${c}</span>`).join("");
         const cat = cats[String(m.digit)];
-        const status = m.step === "wait" ? `<div class="row"><span class="spin"></span>${this.t("waiting")}</div>`
+        const seen = m.step === "wait" && m.temp != null && this._s.state?.enrollment?.seen;
+        const status = m.step === "wait" ? `<div class="row"><span class="spin"></span>${seen ? this.t("push_moving", { t: m.temp }) : this.t("waiting")}</div>`
           : m.step === "done" ? `<div class="row" style="color:#067647;font-weight:500">✓ ${this.t("enrolled")}</div>`
+          : m.step === "error" ? `<div class="row" style="color:#b42318">${this.t("enroll_error", { e: esc(m.error || "") })}</div>`
           : `<div class="row" style="color:#b42318">${this.t("timeout")}</div>`;
+        if (m.temp != null) {
+          // PUSH terminal (F34 Lite...): enrolled on its menu under a temporary UserID.
+          const tdigits = String(m.temp).split("").map((c) => `<span class="key big">${c}</span>`).join("");
+          const who = esc(p?.name || "") + (this.plain() ? "" : ` (${esc(cat?.name || "")})`);
+          inner = `${head}<b style="font-weight:500">${this.t("push_on_terminal")}</b>
+            <div class="row muted"><span class="key">${this.t("push_menu")}</span> → ${this.t("push_users")} → ${this.t("push_new")} → ${this.t("push_user_id")} ${tdigits} → ${this.t("push_finger")} (${this.t("push_any_finger")}) → ${this.t("place_finger")}</div>
+            <div class="muted">→ ${this.t("push_back")}</div>
+            <div class="muted">${this.t("push_note", { f: esc(this.fingerName(m.physical)), who, t: m.temp })}</div>
+            ${cat && !cat.relay ? `<div class="muted">${this.t("no_relay_note", { c: esc(cat.name) })}</div>` : ""}
+            ${status}<div class="actions"><button class="btn ${m.step === "done" ? "primary" : ""}" data-act="enroll-cancel">${m.step === "done" ? this.t("done") : this.t("cancel")}</button></div>`;
+        } else
         inner = `${head}<b style="font-weight:500">${this.t("on_keypad")}</b>
           <div class="row muted"><span class="key">*</span><span class="key">#</span>${this.t("admin_code")} → <span class="key">3</span>${this.t("add")} → ${digits}<span class="key">#</span> → ${this.t("place_finger")}</div>
           ${this.plain() ? "" : `<div class="muted"><span class="mono" style="font-size:20px;font-weight:700;color:var(--zk-accent)">${m.user_id}</span> ${this.t("eq_person_cat", { p: m.person, d: m.digit, c: esc(cat?.name || "") })}</div>`}

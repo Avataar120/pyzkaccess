@@ -488,13 +488,49 @@ class AccessManager:
         self.store.save()
 
     def finger_place(self, user_id: int, finger_id: int, physical: int | None,
-                     person_user_ids: list[int]) -> None:
-        """Set (or clear, with ``None``) the physical finger of a template. Integration-side only."""
+                     person_user_ids: list[int]) -> tuple[int, int]:
+        """Assign (or clear, with ``None``) the physical finger of a template.
+
+        Assigning a finger rewrites the template's FingerID on the device to the
+        ZKTeco physical number (0-9), so the stored slot is the physical finger. If
+        the user already has a template in that slot, the two are swapped. Returns
+        the template's (UserID, FingerID) after the change.
+        """
+        owners = person_user_ids or [user_id]
         if physical is None:
             self.store.set_physical_finger(user_id, finger_id, None)
-        else:
-            self.store.set_physical_finger(user_id, finger_id, physical, person_user_ids or [user_id])
+            self.store.save()
+            return user_id, finger_id
+        if physical == finger_id:
+            self.store.set_physical_finger(user_id, finger_id, physical, owners)
+            self.store.save()
+            return user_id, finger_id
+
+        occupant_physical = self.store.physical_finger(user_id, physical)
+
+        def change(state: State, _result: Any) -> None:
+            templates = state[str(user_id)]["templates"]
+            src = templates.pop(str(finger_id), None)
+            dst = templates.pop(str(physical), None)
+            if src is not None:
+                templates[str(physical)] = src
+            if dst is not None:  # occupant swapped down into the source slot
+                templates[str(finger_id)] = dst
+
+        self.journal.run(self.client, f"renumber fingerprint {user_id}/{finger_id} to {physical}",
+                         [user_id], lambda: self.client.renumber_template(user_id, finger_id, physical),
+                         change)
+
+        # Keep the physical-finger map in step with the swap the device just did.
+        self.store.set_physical_finger(user_id, finger_id, None)
+        self.store.set_physical_finger(user_id, physical, None)
+        # The swapped occupant keeps its own physical finger in the source slot, unless it
+        # claimed the one just assigned (then it yields: that finger is now the placed one).
+        if occupant_physical is not None and occupant_physical != physical:
+            self.store.set_physical_finger(user_id, finger_id, occupant_physical, owners)
+        self.store.set_physical_finger(user_id, physical, physical, owners)
         self.store.save()
+        return user_id, physical
 
     def finger_update(self, user_id: int, finger_id: int, digit: int | None = None,
                       physical: int | None = None) -> tuple[int, int]:
@@ -536,6 +572,53 @@ class AccessManager:
                          lambda: self.ensure_user(person, digit), lambda st, _r: self._created(st, user_id))
         baseline = [t.finger_id for t in self.client.get_templates(user_id, with_data=False)]
         return user_id, baseline
+
+    def enroll_start_push(self, person: int, digit: int, temp: int) -> tuple[int, list[int]]:
+        """PUSH terminal: the finger is enrolled on the terminal's menu under the temporary
+        UserID ``temp`` (see :meth:`enroll_collect`). Returns the person's UserID and the
+        temporary UserID's existing finger slots (none: it must not exist)."""
+        user_id = self.numbering.user_id(person, digit)
+        if user_id == temp:
+            raise SafetyError(f"UserID {temp} is used to enroll on the terminal: "
+                              "it cannot be the person's own UserID")
+        if self.client.get_user(temp) is not None:
+            raise SafetyError(f"UserID {temp} already exists on the terminal: delete it or assign it "
+                              "to a person first (it is used to enroll new fingerprints)")
+        self.journal.run(self.client, f"prepare enrollment {user_id}", [user_id],
+                         lambda: self.ensure_user(person, digit), lambda st, _r: self._created(st, user_id))
+        return user_id, []
+
+    def enroll_collect(self, temp: int, user_id: int, finger_id: int, physical: int | None) -> int:
+        """PUSH terminal: move the template enrolled under ``temp`` (slot ``finger_id``) to
+        ``user_id`` and delete ``temp`` (journaled: put back if anything goes wrong).
+        Returns the finger slot used on ``user_id``."""
+        split = self.numbering.split(user_id)
+        if split is None:
+            raise SafetyError(f"UserID {user_id} does not belong to a person")
+        person, digit = split
+        used = {t.finger_id for t in self.client.get_templates(user_id, with_data=False)}
+        # On a PUSH terminal the slot is the physical finger: the one chosen in the panel.
+        wanted = physical if physical is not None else finger_id
+        to_slot = wanted if wanted not in used else next((i for i in range(10) if i not in used), None)
+        if to_slot is None:
+            raise SafetyError(f"UserID {user_id} has no free finger slot")
+        others = [t.finger_id for t in self.client.get_templates(temp, with_data=False) if t.finger_id != finger_id]
+        if others:
+            _LOGGER.warning("UserID %s: %d other finger(s) enrolled during the enrollment are deleted",
+                            temp, len(others))
+
+        def work() -> int:
+            self.ensure_user(person, digit)
+            slot = self.client.move_template(temp, finger_id, user_id, to_slot)
+            self.client.delete_user(temp)
+            return slot
+
+        def change(state: State, slot: int) -> None:
+            moved = state[str(temp)]["templates"][str(finger_id)]
+            self._created(state, user_id)
+            state[str(user_id)]["templates"][str(slot)] = moved
+            state[str(temp)] = {"user": None, "auths": [], "templates": {}}
+        return self.journal.run(self.client, f"enrollment {temp} -> {user_id}", [temp, user_id], work, change)
 
     def enroll_check(self, user_id: int, baseline: list[int]) -> int | None:
         """The finger slot of a newly enrolled template, if any."""

@@ -11,7 +11,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import (CONF_POLL_INTERVAL, DEFAULT_SECOND_WINDOW, DOMAIN, NUMBERING_CATEGORY, NUMBERING_PLAIN,
-                    POLL_INTERVAL_MAX, POLL_INTERVAL_MIN, SLOW_THRESHOLD_SECONDS)
+                    POLL_INTERVAL_MAX, POLL_INTERVAL_MIN, PUSH_ENROLL_PIN, SLOW_THRESHOLD_SECONDS)
 from .coordinator import ZKCoordinator, poll_interval, signal_changed, signal_event
 from .helpers import public_event
 from .panel import async_rename_panel
@@ -25,6 +25,20 @@ def _coordinator(hass: HomeAssistant, entry_id: str) -> ZKCoordinator:
         raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded",
                                  translation_placeholders={"device": entry_id})
     return entry.runtime_data
+
+
+def _sync_readers(coord: ZKCoordinator) -> list[dict[str, Any]]:
+    """Other loaded readers, for the sync UI: title, same fingerprint algorithm, same numbering."""
+    from .copy_people import algorithm
+    out = []
+    for entry in coord.hass.config_entries.async_entries(DOMAIN):
+        other = getattr(entry, "runtime_data", None)
+        if other is None or other is coord:
+            continue
+        out.append({"title": entry.title,
+                    "same_algorithm": algorithm(other) == algorithm(coord),
+                    "same_numbering": other.store.data.get("numbering") == coord.store.data.get("numbering")})
+    return out
 
 
 def _state(coord: ZKCoordinator) -> dict[str, Any]:
@@ -52,8 +66,11 @@ def _state(coord: ZKCoordinator) -> dict[str, Any]:
                      "notify_keypad": coord.store.data.get("notify_keypad", True),
                      "panel_title": coord.store.data.get("panel_title"),
                      "maintenance": coord.maintenance,
+                     "sync": coord.store.data.get("sync", False),
+                     "sync_readers": _sync_readers(coord),
                      "poll_interval": poll_interval(coord.config_entry.options)},
         "enrollment": coord.enrollment,
+        "push": coord.push,
         "tags": coord.store.data["tags"],
         "phone_pairing": coord.phone_pairing and {k: v for k, v in coord.phone_pairing.items() if k != "until"},
         "clock_offset": coord.clock_offset,
@@ -71,13 +88,21 @@ def _reply(connection: websocket_api.ActiveConnection, msg: dict, result: Any = 
     connection.send_result(msg["id"], result)
 
 
-async def _guard(connection, msg, coro) -> None:
+async def _guard(connection, msg, coro, after=None) -> None:
     try:
         result = await coro
     except HomeAssistantError as ex:
         connection.send_error(msg["id"], "failed", str(ex))
         return
+    if after is not None:
+        after(result)
     _reply(connection, msg, result)
+
+
+def _person_of(coord: ZKCoordinator, user_id: int) -> int | None:
+    """The person a UserID belongs to, or None (for mirroring to the synced readers)."""
+    split = coord.manager.numbering.split(user_id)
+    return split[0] if split else None
 
 
 def _door_ok(connection, msg, coord) -> bool:
@@ -187,7 +212,8 @@ def ws_subscribe(hass: HomeAssistant, connection, msg) -> None:
 async def ws_person_save(hass, connection, msg) -> None:
     coord = _coordinator(hass, msg["entry_id"])
     await _guard(connection, msg, coord.async_run(coord.manager.person_save, msg.get("person"),
-                                                 msg["name"], msg.get("ha_person")))
+                                                 msg["name"], msg.get("ha_person")),
+                 after=lambda person: coord.mirror(person))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/person/delete", ENTRY: str,
@@ -200,7 +226,7 @@ async def ws_person_delete(hass, connection, msg) -> None:
     async def run():
         await coord.async_backup(f"before deleting person {msg['person']}")
         await coord.async_run(coord.manager.person_delete, msg["person"])
-    await _guard(connection, msg, run())
+    await _guard(connection, msg, run(), after=lambda _r: coord.mirror_delete(msg["person"]))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/person/enable", ENTRY: str,
@@ -209,7 +235,8 @@ async def ws_person_delete(hass, connection, msg) -> None:
 @websocket_api.async_response
 async def ws_person_enable(hass, connection, msg) -> None:
     coord = _coordinator(hass, msg["entry_id"])
-    await _guard(connection, msg, coord.async_run(coord.manager.person_enable, msg["person"], msg["enabled"]))
+    await _guard(connection, msg, coord.async_run(coord.manager.person_enable, msg["person"], msg["enabled"]),
+                 after=lambda _r: coord.mirror(msg["person"]))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/person/category_enable", ENTRY: str,
@@ -221,7 +248,8 @@ async def ws_person_category_enable(hass, connection, msg) -> None:
     """Switch one category on or off for one person."""
     coord = _coordinator(hass, msg["entry_id"])
     await _guard(connection, msg, coord.async_run(coord.manager.category_enable, msg["person"], msg["digit"],
-                                                  msg["enabled"]))
+                                                  msg["enabled"]),
+                 after=lambda _r: coord.mirror(msg["person"]))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/credential/set", ENTRY: str,
@@ -237,7 +265,8 @@ async def ws_credential_set(hass, connection, msg) -> None:
     card = msg["card"] if "card" in msg else "keep"
     code = msg["code"] if "code" in msg else "keep"
     await _guard(connection, msg, coord.async_run(coord.manager.credential_set, msg["person"],
-                                                 msg["digit"], card, code, msg["slot"]))
+                                                 msg["digit"], card, code, msg["slot"]),
+                 after=lambda _r: coord.mirror(msg["person"]))
 
 
 # --------------------------------------------------------------------- fingers
@@ -247,7 +276,8 @@ async def ws_credential_set(hass, connection, msg) -> None:
 @websocket_api.async_response
 async def ws_finger_delete(hass, connection, msg) -> None:
     coord = _coordinator(hass, msg["entry_id"])
-    await _guard(connection, msg, coord.async_run(coord.manager.finger_delete, msg["user_id"], msg["finger_id"]))
+    await _guard(connection, msg, coord.async_run(coord.manager.finger_delete, msg["user_id"], msg["finger_id"]),
+                 after=lambda _r: coord.mirror(_person_of(coord, msg["user_id"])))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/finger/update", ENTRY: str,
@@ -259,15 +289,16 @@ async def ws_finger_delete(hass, connection, msg) -> None:
 async def ws_finger_update(hass, connection, msg) -> None:
     coord = _coordinator(hass, msg["entry_id"])
     if msg.get("digit") is None:
-        # Only the physical finger (or "not placed"): Home Assistant data, no device access.
+        # Only the physical finger (or "not placed"): rewrites the template's FingerID on the device.
         split = coord.manager.numbering.split(msg["user_id"])
         person_ids = coord.person_user_ids(split[0]) if split else []
-        coord.manager.finger_place(msg["user_id"], msg["finger_id"], msg.get("physical"), person_ids)
-        coord.async_rebuild()
-        _reply(connection, msg, [msg["user_id"], msg["finger_id"]])
+        await _guard(connection, msg, coord.async_run(
+            coord.manager.finger_place, msg["user_id"], msg["finger_id"], msg.get("physical"), person_ids),
+            after=lambda _r: coord.mirror(_person_of(coord, msg["user_id"])))
         return
     await _guard(connection, msg, coord.async_run(coord.manager.finger_update, msg["user_id"], msg["finger_id"],
-                                                 msg.get("digit"), msg.get("physical")))
+                                                 msg.get("digit"), msg.get("physical")),
+                 after=lambda _r: coord.mirror(_person_of(coord, msg["user_id"])))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/enroll/start", ENTRY: str,
@@ -281,9 +312,16 @@ async def ws_enroll_start(hass, connection, msg) -> None:
     async def run():
         if coord.identify is not None:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="identify_running")
-        user_id, baseline = await coord.async_run(coord.manager.enroll_start, msg["person"], msg["digit"])
-        enr = coord.start_enrollment(user_id, baseline, msg.get("physical"))
-        return {"user_id": user_id, "state": enr["state"]}
+        if coord.push:
+            # PUSH terminal (F34 Lite...): enrolled on its menu under a temporary UserID,
+            # then moved to the person's UserID.
+            user_id, baseline = await coord.async_run(coord.manager.enroll_start_push, msg["person"],
+                                                      msg["digit"], PUSH_ENROLL_PIN)
+            enr = coord.start_enrollment(user_id, baseline, msg.get("physical"), PUSH_ENROLL_PIN)
+        else:
+            user_id, baseline = await coord.async_run(coord.manager.enroll_start, msg["person"], msg["digit"])
+            enr = coord.start_enrollment(user_id, baseline, msg.get("physical"))
+        return {"user_id": user_id, "state": enr["state"], "temp": enr["temp"]}
     await _guard(connection, msg, run())
 
 
@@ -396,7 +434,8 @@ def ws_tags_save(hass, connection, msg) -> None:
 async def ws_unassigned_assign(hass, connection, msg) -> None:
     coord = _coordinator(hass, msg["entry_id"])
     await _guard(connection, msg, coord.async_run(coord.manager.assign_unassigned, msg["user_id"],
-                                                 msg["person"], msg["digit"]))
+                                                 msg["person"], msg["digit"]),
+                 after=lambda _r: coord.mirror(msg["person"]))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/user/delete", ENTRY: str,
@@ -555,6 +594,7 @@ async def ws_device_response_time(hass, connection, msg) -> None:
                                   vol.Optional("panel_title"): vol.All(str, vol.Length(max=40)),
                                   vol.Optional("maintenance"): {vol.Optional("nightly_restart"): bool,
                                                                 vol.Optional("slow_restart"): bool},
+                                  vol.Optional("sync"): bool,
                                   vol.Optional("poll_interval"): vol.All(vol.Coerce(float),
                                                                          vol.Range(POLL_INTERVAL_MIN, POLL_INTERVAL_MAX))})
 @websocket_api.require_admin
@@ -571,6 +611,12 @@ def ws_settings_save(hass, connection, msg) -> None:
         coord.store.data["notify_keypad"] = msg["notify_keypad"]
     if "maintenance" in msg:
         coord.maintenance.update(msg["maintenance"])
+    if "sync" in msg:
+        was_on = bool(coord.store.data.get("sync"))
+        coord.store.data["sync"] = msg["sync"]
+        if msg["sync"] and not was_on:
+            from .sync import reconcile
+            hass.async_create_task(reconcile(hass, coord))
     if "panel_title" in msg:
         title = msg["panel_title"].strip() or None
         if title != coord.store.data.get("panel_title"):

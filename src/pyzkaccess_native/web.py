@@ -12,6 +12,7 @@ the terminal and restarts it.
 from __future__ import annotations
 
 import html
+import http.client
 import http.cookiejar
 import ipaddress
 import re
@@ -59,6 +60,12 @@ class WebError(ZKError):
 
 class WebAuthError(WebError):
     """Wrong user name or password, or login locked for a while."""
+
+
+class WebPasswordChangeRequired(WebError):
+    """The terminal insists on a new web password before anything else works. ZKTeco
+    terminals fresh from factory (or just reset) accept the factory password once, then
+    block every page except the password-change one until a new password is set."""
 
 
 @dataclass
@@ -203,6 +210,8 @@ class TerminalWeb:
         self._open = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx),
                                                  urllib.request.HTTPCookieProcessor(self._jar), _NoRedirect)
         self.logged_in = False
+        #: set by :meth:`login`: the terminal demands a new web password before anything works
+        self.change_required = False
 
     def __enter__(self) -> "TerminalWeb":
         self.login()
@@ -221,6 +230,12 @@ class TerminalWeb:
                 return resp.status, resp.headers.get("Location", ""), resp.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as ex:  # redirects are not followed: 302 arrives here
             return ex.code, ex.headers.get("Location", "") if ex.headers else "", ex.read().decode("utf-8", "replace")
+        except http.client.HTTPException as ex:
+            # a locked terminal answers protected pages with a raw JS redirect to login.html
+            # (no HTTP status line): urllib cannot parse it. Treat it as a redirect to login.
+            if "login" in str(ex).lower():
+                return 302, "login.html", ""
+            raise ZKConnectionError(f"{self.host}: web page unreachable: {ex}") from ex
         except (urllib.error.URLError, OSError) as ex:
             raise ZKConnectionError(f"{self.host}: web page unreachable: {getattr(ex, 'reason', ex)}") from ex
 
@@ -248,11 +263,19 @@ class TerminalWeb:
             "username": self.user, "password": self.password, "flags": "ture"})
         if status in (301, 302) and "start" in location:
             self.logged_in = True
+            self.change_required = self._password_change_required()
             return
         text = _text(page) or location
         if "bloque" in text.lower() or "lock" in text.lower():
             raise WebAuthError(f"{self.host}: web login locked for a while (too many attempts)")
         raise WebAuthError(f"{self.host}: web login refused (user name or password)")
+
+    def _password_change_required(self) -> bool:
+        """A freshly reset terminal logs in once, then blocks every page but the
+        password-change one (it bounces them back to ``login.html``) until a new password
+        is set. Detect it by asking for one ordinary protected page."""
+        status, location, _ = self._request("pc_devicetype.html")
+        return status in (301, 302) and "login" in location.lower()
 
     def logout(self) -> None:
         if self.logged_in:

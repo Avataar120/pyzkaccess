@@ -75,7 +75,7 @@
       },
       "push_password": {
         "title": "Mot de passe web du terminal",
-        "description": "Le terminal {host} utilise encore son mot de passe web d'usine, connu de tous sur le réseau. Choisissez-en un nouveau : 8 à 14 caractères avec majuscule, minuscule, chiffre et un caractère parmi {specials} (pas de `-` ni d'espace : le terminal les refuse, et coupe au-delà de 14 caractères). Home Assistant le conserve avec l'appareil. Laisser vide pour garder le mot de passe d'usine.",
+        "description": "Le terminal {host} utilise encore son mot de passe web d'usine, connu de tous sur le réseau. Choisissez-en un nouveau : 8 à 14 caractères avec majuscule, minuscule, chiffre et un caractère parmi {specials} (pas de `-` ni d'espace : le terminal les refuse, et coupe au-delà de 14 caractères). Home Assistant le conserve avec l'appareil. Si le terminal n'impose pas de changement, laissez vide pour garder le mot de passe actuel.",
         "data": {
           "new_password": "Nouveau mot de passe web",
           "confirm_password": "Nouveau mot de passe web (confirmation)"
@@ -83,7 +83,7 @@
       },
       "push_settings": {
         "title": "Réglages du terminal",
-        "description": "Réglages du terminal {host}. Actuellement : ZKFinger {algorithm}, serveur {server}.\n\n**Changer l'algorithme d'empreinte efface le terminal** (utilisateurs, empreintes, journaux) et le redémarre. Les empreintes ZKFinger 10 peuvent être copiées depuis un lecteur PullSDK (MA500…) ; ZKFinger 13 reconnaît mieux mais ses empreintes ne passent qu'entre terminaux ZKFinger 13.",
+        "description": "Réglages du terminal {host}. Actuellement : ZKFinger {algorithm}, serveur {server}.\n\n**Changer l'algorithme d'empreinte efface le terminal** (utilisateurs, empreintes, journaux) et le redémarre. Les empreintes ZKFinger 10 peuvent être copiées depuis un lecteur PullSDK (MA500…) et partagées avec n'importe quel lecteur ; ZKFinger 13 reconnaît mieux mais ses empreintes ne passent qu'entre terminaux ZKFinger 13. Gardez ZKFinger 10 si vous avez d'autres lecteurs plus anciens sur le réseau, pour pouvoir copier les empreintes de l'un à l'autre.",
         "data": {
           "algorithm": "Algorithme d'empreinte",
           "threshold": "Seuil de reconnaissance 1:N",
@@ -93,7 +93,7 @@
           "confirm_erase": "J'ai compris que le terminal sera effacé"
         },
         "data_description": {
-          "threshold": "25 (tolérant) à 50 (strict). 35 en usine ; montez-le si des doigts inconnus passent, baissez-le si des doigts connus sont refusés.",
+          "threshold": "25 (strict) à 50 (tolérant). 35 en usine ; montez-le si des doigts connus sont refusés, baissez-le si des doigts inconnus passent.",
           "door_sensor": "Ce qui est câblé sur l'entrée contact de porte du terminal.",
           "server_address": "Adresse que le terminal appelle. Détectée : l'adresse de Home Assistant sur le réseau du terminal.",
           "confirm_erase": "Nécessaire seulement si l'algorithme change."

@@ -46,6 +46,13 @@ RETRY_MIN_SECONDS = 5  # first wait after a failed connection, doubled after eac
 RETRY_MAX_SECONDS = 60
 #: How long the enrollment wizard waits for a new fingerprint (seconds).
 ENROLL_TIMEOUT_SECONDS = 300
+#: PUSH terminals (F34 Lite...): the finger is enrolled on the terminal's menu under this
+#: temporary UserID, then moved to the person's UserID and the temporary one deleted.
+#: Never a person's UserID in category numbering (UserIDs start at 10).
+PUSH_ENROLL_PIN = 1
+#: The new template must stay in place this long before it is moved (the terminal uploads
+#: the user record again just after the template, when the user leaves the menu).
+PUSH_ENROLL_SETTLE_SECONDS = 4
 IDENTIFY_TIMEOUT_SECONDS = 60  # per step of a finger identification
 # Step 2 (fingerprints isolated): the MA500 needs up to about 45 s to match the copies.
 IDENTIFY_STEP2_TIMEOUT_SECONDS = 90

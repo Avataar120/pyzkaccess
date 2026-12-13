@@ -44,6 +44,18 @@ def test_login_lock_and_identity(sim):
     assert not info.is_ac_push and info.fingerprint_algorithm == "ZKFinger VX13.0"
 
 
+def test_forced_password_change_detected_and_cleared(sim):
+    sim.change_required = True                           # like a terminal fresh from factory
+    with web.TerminalWeb("127.0.0.1", password=GOOD) as session:
+        assert session.logged_in and session.change_required    # login works, but pages are blocked
+        with pytest.raises(web.WebError):               # every ordinary page bounces to login
+            session.device_info()
+        session.change_password("New@Pass345")          # the only thing allowed
+        assert not session.change_required               # unblocked after the change
+        assert session.device_info().serial_number == "SIM0000000001"
+    assert sim.password == "New@Pass345" and sim.change_required is False
+
+
 def test_change_password(sim):
     with web.TerminalWeb("127.0.0.1", password=GOOD) as session:
         with pytest.raises(web.WebError):              # checked before sending

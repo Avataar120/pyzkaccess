@@ -19,14 +19,15 @@ from homeassistant.helpers.event import async_call_later, async_track_time_chang
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 from datetime import datetime
-from pyzkaccess_native import (AccessEvent, DeviceError, DeviceInfo, DoorStatus, RepeatDetector, ZKAccess,
-                               ZKConnectionError, ZKError)
+from pyzkaccess_native import (AccessEvent, DeviceError, DeviceInfo, DoorStatus, RepeatDetector, SafetyError,
+                               ZKAccess, ZKConnectionError, ZKError)
 from pyzkaccess_native.events import DENIED_EVENTS, GRANTED_EVENTS, EventType
 from pyzkaccess_native.push import PushServer, ZKPush
 
 from .const import (CONF_POLL_INTERVAL, CONF_PROTOCOL, CONF_RTLOG_FORMAT, CONF_SERIAL, CONF_SYNC_CLOCK,
                     PROTOCOL_PUSH, PUSH_SNAPSHOT_REFRESH_SECONDS, DEFAULT_SECOND_WINDOW, DEFAULT_SYNC_CLOCK, DOMAIN,
-                    ENROLL_TIMEOUT_SECONDS, EVENT_ACCESS, IDENTIFY_PINS, PANEL_URL, RESULT_ACTION,
+                    ENROLL_TIMEOUT_SECONDS, EVENT_ACCESS, IDENTIFY_PINS, PANEL_URL, PUSH_ENROLL_SETTLE_SECONDS,
+                    RESULT_ACTION,
                     RESULT_DENIED, RESULT_GRANTED, RESULT_OTHER, RETRY_MAX_SECONDS, RETRY_MIN_SECONDS,
                     SNAPSHOT_REFRESH_SECONDS, TOGGLE_INACTIVE_STATES)
 # signal_* and poll_interval are re-exported: other modules import them from here.
@@ -34,6 +35,7 @@ from .helpers import (UNKNOWN_CREDENTIAL, ZKData, access_method, poll_interval, 
                       public_event, signal_changed, signal_event)
 from .identify import IdentifyMixin
 from .maintenance import MaintenanceMixin
+from .journal import JournalError
 from .manager import AccessManager
 from .phones import PhoneMixin
 from .store import AccessStore
@@ -115,6 +117,12 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
         # Reconnection back-off: a device that stops answering is not hammered every poll.
         self._retry_delay = RETRY_MIN_SECONDS
         self._retry_at = 0.0
+        #: True while this coordinator is applying a change mirrored from another reader
+        #: (its own changes must not be mirrored back: anti-loop guard, see sync.py)
+        self.syncing = False
+        #: serialises the sync operations started from this reader so two quick changes
+        #: apply in order (the latest reads the freshest state and wins). See sync.py.
+        self._sync_lock = asyncio.Lock()
 
     # ------------------------------------------------------------ executor side
     def _ensure_connected(self, force: bool = False) -> None:
@@ -201,10 +209,44 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
         if self._snapshot_at is None or time.monotonic() - self._snapshot_at > refresh:
             raw = self.manager.read_raw()
             self._snapshot_at = time.monotonic()
+        enr = self.enrollment
+        if raw is not None and enr and enr.get("temp") is not None:
+            # The temporary UserID of a PUSH enrollment is not a user: no "new user" or
+            # "disappeared" notification, not shown in the panel.
+            raw = {k: [r for r in rows if r.get("Pin") != enr["temp"]] for k, rows in raw.items()}
         enrolled = None
-        if self.enrollment:
-            enrolled = self.manager.enroll_check(self.enrollment["user_id"], self.enrollment["baseline"])
+        if enr:
+            if enr.get("temp") is not None:
+                enrolled = self._push_enroll_step(enr)
+            else:
+                enrolled = self.manager.enroll_check(enr["user_id"], enr["baseline"])
         return records, raw, enrolled
+
+    def _push_enroll_step(self, enr: dict[str, Any]) -> Optional[int]:
+        """PUSH enrollment (executor): once a new template of the temporary UserID has stayed
+        in place a few seconds and its user is saved, move it to the person's UserID and
+        delete the temporary one. Returns the finger slot used, or None (not yet / error)."""
+        if enr.get("error"):
+            return None
+        temp = enr["temp"]
+        new = next((t.finger_id for t in self.client.get_templates(temp, with_data=False)
+                    if t.finger_id not in enr["baseline"]), None)
+        seen = enr.get("seen")
+        if new is None:
+            enr.pop("seen", None)
+            return None
+        if seen is None or seen[0] != new:
+            enr["seen"] = (new, time.monotonic())
+            return None
+        if time.monotonic() - seen[1] < PUSH_ENROLL_SETTLE_SECONDS or self.client.get_user(temp) is None:
+            return None
+        try:
+            return self.manager.enroll_collect(temp, enr["user_id"], new, enr.get("physical"))
+        except (SafetyError, JournalError) as ex:
+            _LOGGER.error("Enrollment: moving the fingerprint of UserID %s to %s failed: %s",
+                          temp, enr["user_id"], ex)
+            enr["error"] = str(ex)
+            return None
 
     # --------------------------------------------------------------- loop side
     async def _async_update_data(self) -> ZKData:
@@ -438,6 +480,12 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
             self.enrollment = None
             self._snapshot_at = None
             async_dispatcher_send(self.hass, signal_changed(self.config_entry.entry_id), {"enroll": enr})
+            self.mirror(split[0] if split else None)   # copy the new fingerprint to synced readers
+        elif enr.get("error"):
+            enr["state"] = "error"
+            self.enrollment = None
+            self._snapshot_at = None
+            async_dispatcher_send(self.hass, signal_changed(self.config_entry.entry_id), {"enroll": enr})
         elif time.monotonic() - enr["started"] > ENROLL_TIMEOUT_SECONDS:
             enr["state"] = "timeout"
             self.enrollment = None
@@ -664,6 +712,33 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
                 return [card["user_id"] for c in p["categories"] for card in c.get("cards") or [c]]
         return []
 
+    # ------------------------------------------------------------ reader sync
+    @callback
+    def mirror(self, person: Optional[int]) -> None:
+        """Mirror a person's state to the other synced readers (see sync.py). No-op when
+        sync is off, while applying a mirrored change (anti-loop), or for an unknown person."""
+        if person is None or self.syncing or not self.store.data.get("sync"):
+            return
+        from .sync import sync_person
+        self.hass.async_create_task(sync_person(self.hass, self, person))
+
+    @callback
+    def mirror_delete(self, person: Optional[int]) -> None:
+        """Propagate a person's deletion to the other synced readers."""
+        if person is None or self.syncing or not self.store.data.get("sync"):
+            return
+        from .sync import sync_delete_person
+        self.hass.async_create_task(sync_delete_person(self.hass, self, person))
+
+    @callback
+    def _on_reachable_again(self) -> None:
+        """A reader that stopped answering is back: pull the changes it may have missed
+        (merge reconcile) from an online synced peer."""
+        if self.syncing or not self.store.data.get("sync"):
+            return
+        from .sync import reconcile_on_reconnect
+        self.hass.async_create_task(reconcile_on_reconnect(self.hass, self))
+
     async def async_backup(self, reason: str) -> Optional[str]:
         if self.store.data.get("identify_pending") or self.manager.journal.exists():
             _LOGGER.debug("Backup skipped: a fingerprint operation is not settled")
@@ -675,9 +750,11 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
                             self.config_entry.title.strip() or self.config_entry.unique_id, ex)
             return None
 
-    def start_enrollment(self, user_id: int, baseline: list[int], physical: Optional[int]) -> dict[str, Any]:
+    def start_enrollment(self, user_id: int, baseline: list[int], physical: Optional[int],
+                         temp: Optional[int] = None) -> dict[str, Any]:
+        """``temp``: PUSH terminal, the finger is enrolled under this temporary UserID."""
         self.enrollment = {"user_id": user_id, "baseline": baseline, "physical": physical,
-                           "state": "waiting", "started": time.monotonic()}
+                           "state": "waiting", "started": time.monotonic(), "temp": temp}
         return self.enrollment
 
     def apply_options(self, options: dict[str, Any]) -> bool:

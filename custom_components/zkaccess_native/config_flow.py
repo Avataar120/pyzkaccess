@@ -81,6 +81,8 @@ def _search(networks: list[str], port: int) -> list[DiscoveredDevice]:
 
 def _web_info(host: str, user: str, password: str) -> zkweb.WebDeviceInfo:
     with zkweb.TerminalWeb(host, user, password) as session:
+        if session.change_required:
+            raise zkweb.WebPasswordChangeRequired(host)
         return session.device_info()
 
 
@@ -336,9 +338,17 @@ class ZKAccessConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
+            self._push.update({CONF_HOST: host, CONF_WEB_USER: user_input[CONF_WEB_USER],
+                               CONF_WEB_PASSWORD: user_input[CONF_WEB_PASSWORD],
+                               CONF_PUSH_PORT: user_input[CONF_PUSH_PORT]})
             try:
                 info = await self.hass.async_add_executor_job(
                     _web_info, host, user_input[CONF_WEB_USER], user_input[CONF_WEB_PASSWORD])
+            except zkweb.WebPasswordChangeRequired:
+                # a reset terminal blocks everything until a new web password is set: do it
+                # first, then read the terminal (its serial, mode...) with the new password.
+                self._push_force_change = True
+                return await self.async_step_push_password()
             except zkweb.WebAuthError as ex:
                 errors["base"] = "web_locked" if "locked" in str(ex) else "web_invalid_auth"
             except (ZKError, OSError):
@@ -347,16 +357,7 @@ class ZKAccessConfigFlow(ConfigFlow, domain=DOMAIN):
                 if not info.serial_number:
                     errors["base"] = "not_a_terminal"
                 else:
-                    self._push.update({CONF_HOST: host, CONF_WEB_USER: user_input[CONF_WEB_USER],
-                                       CONF_WEB_PASSWORD: user_input[CONF_WEB_PASSWORD],
-                                       CONF_PUSH_PORT: user_input[CONF_PUSH_PORT]})
-                    self._push_info = info
-                    await self.async_set_unique_id(info.serial_number, raise_on_progress=False)
-                    if self._reconfiguring():
-                        self._abort_if_unique_id_mismatch(reason="wrong_device")
-                    else:
-                        self._abort_if_unique_id_configured(updates={CONF_HOST: host})
-                    self.context["title_placeholders"] = {"name": info.device_name or info.serial_number}
+                    await self._async_identify(info, host)
                     if user_input[CONF_WEB_PASSWORD] == zkweb.FACTORY_PASSWORD:
                         return await self.async_step_push_password()
                     return await self._async_after_password()
@@ -369,8 +370,22 @@ class ZKAccessConfigFlow(ConfigFlow, domain=DOMAIN):
         suggested = {k: v for k, v in (user_input or {}).items() if k != CONF_WEB_PASSWORD} or {
             k: v for k, v in ({CONF_HOST: self._host, CONF_WEB_USER: self._push.get(CONF_WEB_USER),
                                CONF_PUSH_PORT: self._push.get(CONF_PUSH_PORT)}).items() if v}
+        if CONF_WEB_PASSWORD not in suggested and not self._reconfiguring():
+            suggested[CONF_WEB_PASSWORD] = zkweb.FACTORY_PASSWORD   # most terminals ship with it
         return self.async_show_form(step_id="push_login", data_schema=self.add_suggested_values_to_schema(
-            schema, suggested), errors=errors)
+            schema, suggested), errors=errors,
+            description_placeholders={"host": self._push.get(CONF_HOST) or self._host or ""})
+
+    async def _async_identify(self, info: zkweb.WebDeviceInfo, host: str) -> None:
+        """Record what the terminal is and guard against adding it twice / reconfiguring
+        onto the wrong one."""
+        self._push_info = info
+        await self.async_set_unique_id(info.serial_number, raise_on_progress=False)
+        if self._reconfiguring():
+            self._abort_if_unique_id_mismatch(reason="wrong_device")
+        else:
+            self._abort_if_unique_id_configured(updates={CONF_HOST: host})
+        self.context["title_placeholders"] = {"name": info.device_name or info.serial_number}
 
     async def _async_after_password(self) -> ConfigFlowResult:
         info = self._push_info
@@ -380,12 +395,14 @@ class ZKAccessConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_push_settings()
 
     async def async_step_push_password(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """New web password (offered when the factory one is in use, or from the menu)."""
+        """New web password. Offered when the factory one is in use or from the menu, and
+        **required** when the terminal demands one (fresh from factory / just reset)."""
         errors: dict[str, str] = {}
         factory = self._push.get(CONF_WEB_PASSWORD) == zkweb.FACTORY_PASSWORD
+        forced = getattr(self, "_push_force_change", False)
         if user_input is not None:
             new = user_input.get(CONF_NEW_PASSWORD, "")
-            if not new and factory and not self._reconfiguring():
+            if not new and factory and not forced and not self._reconfiguring():
                 return await self._async_after_password()            # kept, on purpose
             problem = zkweb.password_problem(new) if new else "length"
             if problem:
@@ -403,6 +420,17 @@ class ZKAccessConfigFlow(ConfigFlow, domain=DOMAIN):
                     errors["base"] = "cannot_connect"
                 else:
                     self._push[CONF_WEB_PASSWORD] = new
+                    if forced:
+                        # the terminal was unreadable until now: read it with the new password
+                        self._push_force_change = False
+                        try:
+                            info = await self.hass.async_add_executor_job(_web_info, *self._web())
+                        except (ZKError, OSError):
+                            return self.async_abort(reason="cannot_connect")
+                        if not info.serial_number:
+                            return self.async_abort(reason="not_a_terminal")
+                        await self._async_identify(info, self._push[CONF_HOST])
+                        return await self._async_after_password()
                     if self._reconfiguring():
                         return self._async_update_entry()
                     return await self._async_after_password()

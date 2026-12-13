@@ -505,7 +505,7 @@ Disabling a person also disables their phones; each phone can also be disabled o
 | **People** | list, search, create; per person: a two-hand view of enrolled fingers with their category, move a finger to another category, delete it; cards and codes per category; paired phones; enable / disable all access (rights are remembered and restored); switch each category on or off for that person (*Active* column: the device refuses its credentials and Home Assistant sees them as denied); link to a Home Assistant person; delete. UserIDs that do not follow the numbering (e.g. enrolled on the keypad) are listed as **Unassigned** and can be attached to a person. |
 | **Activity** | live log with names, category, method (fingerprint, card, code, remote) and second presentations; filters; unknown cards can be assigned in one click |
 | **Door** | open / hold open / close the lock relay; door settings written to the device (relay time, door sensor, open-door alarm delay, verification mode, free-passage time zone, relock on close); device clock; cancel alarm |
-| **Settings** | numbering, action categories (incl. toggle), second-presentation delay, NFC tags for phones, automatic backups (on every change, nightly, retention), download / restore / import, keypad notifications, reader polling interval (0.3 to 3 s, applied live), name of the page in the sidebar |
+| **Settings** | numbering, action categories (incl. toggle), second-presentation delay, NFC tags for phones, automatic backups (on every change, nightly, retention), download / restore / import, keypad notifications, reader polling interval (0.3 to 3 s, applied live), name of the page in the sidebar, and — when several readers are configured — automatic synchronisation with the other readers |
 
 **Enrolling a fingerprint.** Fingerprints are captured by the device itself (there is no
 remote enrollment command). Click a free finger on the hand, pick its category: the page
@@ -551,6 +551,17 @@ backups.
 
 **Learning a card.** Click *Learn a card* and present the card: the device reports it as
 unknown, the page shows its number and writes it to the chosen person and category.
+
+**Keeping several readers in sync.** With more than one reader, a *Synchronise the other
+readers* switch appears in **Settings → General**. Turn it on for each reader you want in the
+group: any change to a person on one of them — the user record, cards, keypad codes, opening
+rights, enable/disable, and deletions — is replayed on the others that also have it on and use
+the same numbering scheme. Fingerprint templates travel only towards readers that use the same
+algorithm (ZKFinger 10 vs 13), so a V13 terminal next to a V10 reader receives users, cards
+and codes but keeps its own fingerprints. Turning the switch on merges the reader's current
+people into the group at once; a reader offline during a change catches up (merge) when it is
+reachable again. A reader on a different numbering scheme cannot be synced and is skipped with
+a notification.
 
 ### Dashboard card
 

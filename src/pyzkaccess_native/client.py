@@ -132,6 +132,9 @@ class ZKAccess:
         self._request_nr = protocol.INITIAL_SESSION
         self._tables: Optional[Dict[str, Table]] = None
         self._lock = threading.RLock()
+        #: Tables whose last full read came back incomplete (fewer records than the device
+        #: announced). Their content is unknown: backups mark them, restores leave them alone.
+        self.incomplete_tables: set = set()
         #: Command code of the last reply (``Reply.OK``, ``Reply.BUFFERED``...).
         self.last_reply: Optional[int] = None
         #: RTLog record size forced by the caller (16 or 36), ``None`` to detect it.
@@ -680,6 +683,34 @@ class ZKAccess:
                                         template=moved.template, valid=moved.valid))
             self._rewrite_templates(user_id, templates[:index] + templates[index + 1:])
             return to_finger_id
+
+    def renumber_template(self, user_id: int, finger_id: int, to_finger_id: int) -> None:
+        """Move one of a user's templates to a specific finger slot (0-9).
+
+        Used to make the stored ``FingerID`` match the physical finger. If the
+        user already has a template in ``to_finger_id`` the two are swapped. All
+        the user's templates are rewritten in one pass from data held in memory,
+        so none is lost. Does nothing when ``finger_id == to_finger_id``.
+        """
+        if not 0 <= to_finger_id <= 9:
+            raise SafetyError(f"finger slot {to_finger_id} out of range 0-9")
+        if finger_id == to_finger_id:
+            return
+        with self._lock:
+            templates = self.get_templates(user_id)
+            if not any(t.finger_id == finger_id for t in templates):
+                raise SafetyError(f"user {user_id} has no template in finger slot {finger_id}")
+            renumbered: List[Template] = []
+            for t in templates:
+                if t.finger_id == finger_id:
+                    fid = to_finger_id
+                elif t.finger_id == to_finger_id:
+                    fid = finger_id  # swap the occupant down into the source slot
+                else:
+                    fid = t.finger_id
+                renumbered.append(Template(user_id=user_id, finger_id=fid,
+                                           template=t.template, valid=t.valid))
+            self._rewrite_templates(user_id, renumbered)
 
     def move_templates(self, user_id: int, to_user_id: int) -> Dict[int, int]:
         """Move all the templates of ``user_id`` to free slots of ``to_user_id``.

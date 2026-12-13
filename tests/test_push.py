@@ -97,6 +97,20 @@ def test_v10_templates(server):
         term.stop()
 
 
+def test_renumber_template_over_push(server):
+    dev, term = _pair(server, "SIM11", fp_version=10)
+    try:
+        dev.save_user(User(user_id=8, name="Dora"))
+        dev.save_template(Template(user_id=8, finger_id=2, template=b"A" * 8))
+        dev.save_template(Template(user_id=8, finger_id=6, template=b"B" * 8))
+        dev.renumber_template(8, 2, 6)  # swap over PUSH (inherited base method)
+        assert {t.finger_id: t.template for t in dev.get_templates(8)} == {6: b"A" * 8, 2: b"B" * 8}
+        dev.renumber_template(8, 6, 4)  # move to a free slot
+        assert {t.finger_id: t.template for t in dev.get_templates(8)} == {4: b"A" * 8, 2: b"B" * 8}
+    finally:
+        term.stop()
+
+
 def test_events_and_door_state(pair):
     dev, term = pair
     dev.poll()
@@ -210,9 +224,33 @@ def test_user_group_zero_becomes_one(pair):
 
 
 def test_rows_posted_after_the_answer_are_read(pair):
-    """The F34 Lite posts userauthorize rows after its answer (Return=<count>)."""
+    """Rows posted just after the answer (Return=<count>) are waited for."""
     dev, term = pair
     term.late_tables.add("userauthorize")
     term._update("userauthorize", {"pin": "10", "authorizetimezoneid": "1", "authorizedoorid": "1", "devid": "1"})
     rows = dev.read_table("userauthorize")
     assert [r["Pin"] for r in rows] == [10]
+
+
+def test_rows_announced_but_never_posted_are_flagged(pair, monkeypatch):
+    """The real F34 Lite announces its userauthorize records (Return=21) and never posts
+    them. The read must not pass that off as "no rights": the table is flagged incomplete,
+    a backup marks it, and a restore (even wiping) leaves the terminal's rights alone."""
+    import pyzkaccess_native.push as push
+    monkeypatch.setattr(push, "LATE_ROWS_SECONDS", 0.3)
+    dev, term = pair
+    dev.write_records("user", [{"Pin": 10, "Name": "Bob"}])
+    dev.write_records("userauthorize", [{"Pin": 10, "AuthorizeTimezoneId": 1, "AuthorizeDoorId": 1}])
+    term.silent_tables.add("userauthorize")
+    assert dev.read_table("userauthorize") == []
+    assert "userauthorize" in dev.incomplete_tables
+
+    snap = zk_backup.backup(dev, tables=["user", "userauthorize"])
+    assert snap["incomplete"] == ["userauthorize"]
+    zk_backup.restore(dev, snap, wipe=True)
+    assert [r["pin"] for r in term.tables["userauthorize"]] == ["10"]      # rights kept
+
+    term.silent_tables.discard("userauthorize")                          # readable again
+    assert [r["Pin"] for r in dev.read_table("userauthorize")] == [10]
+    assert "userauthorize" not in dev.incomplete_tables
+    assert "incomplete" not in zk_backup.backup(dev, tables=["userauthorize"])

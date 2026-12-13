@@ -41,6 +41,9 @@ DEFAULTS: dict[str, Any] = {
     # nightly reboot at 04:00; reboot when the hourly response time is above the threshold
     "maintenance": {"nightly_restart": True, "slow_restart": True},
     "notify_keypad": True,
+    # mirror people (users, cards, codes, rights, enable/disable; fingerprints only to
+    # readers with the same algorithm) to the other synced readers
+    "sync": False,
     "history": [],
 }
 

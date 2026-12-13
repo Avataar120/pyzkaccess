@@ -269,6 +269,25 @@ async def test_push_config_flow_first_connection(hass: HomeAssistant, push_port,
     assert push_servers(hass).get(push_port) is None                   # flow and entry both let go
 
 
+async def test_push_config_flow_forced_password_change(hass: HomeAssistant, push_port, web):
+    """A terminal fresh from factory blocks every page until a new password is set: the
+    flow must change it first (mandatory, no skip), then read and set up the terminal."""
+    web.change_required = True
+    result = await _flow_to_login(hass)
+    form = {CONF_HOST: "127.0.0.1", "web_user": "admin", "web_password": FACTORY, CONF_PUSH_PORT: push_port}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], form)
+    assert result["step_id"] == "push_password"                        # forced before anything else
+    result = await hass.config_entries.flow.async_configure(           # a blank password is refused
+        result["flow_id"], {"new_password": "", "confirm_password": ""})
+    assert result["errors"] == {"new_password": "password_length"}
+    assert web.change_required is True and web.password == FACTORY
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"new_password": NEW_PW, "confirm_password": NEW_PW})
+    assert web.password == NEW_PW and web.change_required is False      # unblocked
+    assert result["step_id"] == "push_switch"                          # now readable: BEST mode, needs erase
+    assert ("password", True) in web.calls
+
+
 async def test_push_config_flow_already_in_push(hass: HomeAssistant, push_port, web):
     web.protocol, web.password = zkweb.PROTOCOL_PUSH, NEW_PW
     result = await _flow_to_login(hass)
@@ -452,3 +471,54 @@ def test_copy_renumbers_templates_by_physical_finger():
     renumber_to_physical(snap)
     assert [r["FingerID"] for r in snap["tables"]["templatev10"]] == [5, 7, 0, 0]
     assert snap["integration"]["fingers"] == {"100:5": 5, "100:7": 7}
+
+
+async def test_push_enrollment_through_temporary_user(hass: HomeAssistant, terminal, push_port, hass_ws_client,
+                                                      monkeypatch):
+    """F34 Lite: the finger is enrolled on the terminal's menu under UserID 1, then moved to the
+    person's finger chosen in the panel, and UserID 1 is deleted."""
+    from custom_components.zkaccess_native import coordinator as coord_mod
+    monkeypatch.setattr(coord_mod, "PUSH_ENROLL_SETTLE_SECONDS", 0.3)
+    notes = []
+    monkeypatch.setattr(coord_mod.persistent_notification, "async_create",
+                        lambda _h, message, title=None, notification_id=None: notes.append(title))
+    entry = await _setup(hass, push_port)
+    coord = entry.runtime_data
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/enroll/start", "entry_id": entry.entry_id,
+                        "person": 1, "digit": 0, "physical": 6})
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    assert msg["result"] == {"user_id": 10, "state": "waiting", "temp": 1}
+
+    terminal.enroll(1, 2, template="bmV3IGZpbmdlcg==")   # Menu > Users > New > 1 > Fingerprint (any finger)
+
+    async def step():
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+        return coord.enrollment is None
+    for _ in range(40):
+        if await step():
+            break
+        await asyncio.sleep(0.1)
+    assert coord.enrollment is None
+    assert not [r for r in terminal.tables["user"] if r["pin"] == "1"]          # UserID 1 deleted
+    assert not [r for r in terminal.tables["biodata"] if r["pin"] == "1"]
+    moved = [r for r in terminal.tables["biodata"] if r["pin"] == "10" and r["no"] == "6"]
+    assert moved and moved[0]["tmp"] == "bmV3IGZpbmdlcg=="                     # on the finger chosen
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    fingers = coord.snapshot["persons"][0]["categories"][0]["fingers"]
+    assert sorted(f["physical"] for f in fingers) == [0, 6]
+    assert notes == []                                  # no "new user" / "disappeared" notification
+    assert not coord.manager.journal.exists()
+
+    # UserID 1 already on the terminal (not one of ours): refused, nothing deleted.
+    terminal._update("user", {"pin": "1", "name": "Someone"})
+    await ws.send_json({"id": 2, "type": f"{DOMAIN}/enroll/start", "entry_id": entry.entry_id,
+                        "person": 1, "digit": 0, "physical": 7})
+    msg = await ws.receive_json()
+    assert not msg["success"] and "UserID 1 already exists" in msg["error"]["message"]
+    assert [r for r in terminal.tables["user"] if r["pin"] == "1"]
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()

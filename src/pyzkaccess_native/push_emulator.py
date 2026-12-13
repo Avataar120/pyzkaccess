@@ -73,6 +73,9 @@ class PushTerminal:
         self.refuse_tables: set = set()
         #: tables whose query rows are posted after the answer (the F34 Lite: userauthorize)
         self.late_tables: set = set()
+        #: tables whose query announces the record count but never posts the rows (the real
+        #: F34 Lite, firmware 2.1.15, for userauthorize: Return=21 and nothing follows)
+        self.silent_tables: set = set()
         self.frozen = False
         #: local address the requests leave from (a terminal given a new IP: 127.0.0.x)
         self.source_ip: Optional[str] = None
@@ -223,7 +226,7 @@ class PushTerminal:
             flt = args.get("filter", "*")
             cond = {} if flt in ("*", "") else {k.lower(): v for k, v in _kv(flt).items()}
             rows = [r for r in self.tables.get(table, []) if self._match(r, cond)]
-            if rows:
+            if rows and table not in self.silent_tables:
                 body = "".join(self._line(table, r) for r in rows)
                 path = (f"/iclock/querydata?type=tabledata&cmdid={cid}&tablename={table}"
                         f"&count={len(rows)}&packcnt=1&packidx=1")

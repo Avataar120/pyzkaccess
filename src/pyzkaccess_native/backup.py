@@ -48,7 +48,9 @@ def backup(dev: ZKAccess, tables: Optional[Iterable[str]] = None,
     data = {n: [_to_json(r) for r in dev.read_table(n)] for n in names}
     # a table the device refused while being read (PUSH terminals) is left out
     names = [n for n in names if n in dev.tables()]
-    return {
+    # a table read back incomplete (PUSH terminals): its rows are not the device's content
+    incomplete = sorted(n for n in names if n in getattr(dev, "incomplete_tables", ()))
+    snapshot = {
         "format": FORMAT,
         "created": datetime.now().isoformat(timespec="seconds"),
         "device": {"serial_number": info.serial_number, "firmware": info.firmware,
@@ -56,6 +58,9 @@ def backup(dev: ZKAccess, tables: Optional[Iterable[str]] = None,
         "schema": {n: [[f.name, f.type, f.index] for f in available[n].fields] for n in names},
         "tables": {n: data[n] for n in names},
     }
+    if incomplete:
+        snapshot["incomplete"] = incomplete
+    return snapshot
 
 
 def save(snapshot: Dict[str, Any], path: Union[str, Path]) -> None:
@@ -83,13 +88,17 @@ def restore(dev: ZKAccess, snapshot: Dict[str, Any], tables: Optional[Iterable[s
 
     With ``wipe=True`` each restored table is erased first, so the device ends
     up with exactly the snapshot content. Without it, records are merged
-    (existing UserIDs are overwritten, others are kept).
+    (existing UserIDs are overwritten, others are kept). Tables the snapshot marks
+    ``incomplete`` (read back partially) are left untouched on the device.
     """
     data = snapshot["tables"]
     names = [t for t in CONFIG_TABLES if t in data and (tables is None or t in tables)]
     names += [t for t in data if t not in names and t not in LOG_TABLES and (tables is None or t in tables)]
     if tables is None:
         names = _skip_legacy(names, data)
+    # tables read back incomplete are neither wiped nor written: the snapshot does not hold
+    # their content (an empty list there means "unknown", not "no records")
+    names = [n for n in names if n not in snapshot.get("incomplete", ())]
     unknown = [t for t in names if t not in dev.tables()]
     if unknown:
         raise SafetyError(f"the device has no table {unknown}")

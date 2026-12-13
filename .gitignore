@@ -13,3 +13,4 @@ htmlcov/
 # never commit real device data
 *.backup.json
 backup_*.json
+.venvs/

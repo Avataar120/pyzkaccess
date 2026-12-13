@@ -19,6 +19,23 @@
   shared by all PUSH terminals. A DHCP-discovered ZKTeco device without TCP 4370 is offered as
   a PUSH terminal. A PUSH terminal is never rebooted for "slowness" (its polling interval is not
   a response time), and its tables are re-read as soon as it reports a change.
+- **Physical finger** (`renumber_template`): when a physical finger is assigned to a template
+  from the panel, the template's `FingerID` is rewritten on the device to the physical finger
+  number (0 = left little finger … 9 = right little finger), swapping with whatever template
+  already held that number. Works on PullSDK readers and PUSH terminals.
+- **Automatic synchronisation between readers** (new *General* setting, shown when several
+  readers are configured): a reader with the option on mirrors every change to a person
+  (user record, cards, keypad codes, opening rights, enable/disable, and deletions) to the
+  other readers that also have it on and share the same numbering scheme. Fingerprint
+  templates are mirrored only towards readers that use the same algorithm (ZKFinger 10 vs 13);
+  an incompatible reader still receives users, cards and codes. A reader offline during a
+  change catches up (non-destructive merge) when it comes back. Readers with a different
+  numbering scheme are skipped with a notification. New module `sync.py`.
+- **Fingerprint enrollment on PUSH terminals** (F34 Lite...): the panel gives the terminal's own
+  steps (*Menu > User Mgt. > New User*, UserID **1**, *Fingerprint*). As soon as the fingerprint is
+  saved, Home Assistant moves it to the person's category and the finger chosen in the panel,
+  then deletes UserID 1 (journaled: put back if anything fails). Refused when a UserID 1 already
+  exists on the terminal; no "new user" / "disappeared" notification for the temporary UserID.
 
 ## 0.6.7 - 2026-11-29
 

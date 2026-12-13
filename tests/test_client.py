@@ -131,6 +131,33 @@ def test_light_template_read_and_move(dev):
     assert [t.finger_id for t in dev.get_templates(120)] == [0]
 
 
+def test_renumber_template_to_free_slot(dev):
+    dev.save_user(User(user_id=130, name="Bob"))
+    dev.save_template(Template(user_id=130, finger_id=2, template=b"A" * 40))
+    dev.save_template(Template(user_id=130, finger_id=3, template=b"B" * 40))
+    dev.renumber_template(130, 2, 6)
+    assert {t.finger_id: t.template for t in dev.get_templates(130)} == {6: b"A" * 40, 3: b"B" * 40}
+
+
+def test_renumber_template_swaps_occupant(dev):
+    dev.save_user(User(user_id=131, name="Cara"))
+    dev.save_template(Template(user_id=131, finger_id=2, template=b"A" * 40))
+    dev.save_template(Template(user_id=131, finger_id=6, template=b"B" * 40))
+    dev.renumber_template(131, 2, 6)
+    assert {t.finger_id: t.template for t in dev.get_templates(131)} == {6: b"A" * 40, 2: b"B" * 40}
+
+
+def test_renumber_template_noop_and_validation(dev):
+    dev.save_user(User(user_id=132, name="Dan"))
+    dev.save_template(Template(user_id=132, finger_id=4, template=b"A" * 40))
+    dev.renumber_template(132, 4, 4)  # same slot: nothing to do
+    assert [t.finger_id for t in dev.get_templates(132)] == [4]
+    with pytest.raises(SafetyError):
+        dev.renumber_template(132, 1, 7)  # no template in source slot
+    with pytest.raises(SafetyError):
+        dev.renumber_template(132, 4, 11)  # slot out of range
+
+
 def test_revoke_returns_and_restores(dev):
     from pyzkaccess_native import User
     dev.save_user(User(user_id=5, name="x"))

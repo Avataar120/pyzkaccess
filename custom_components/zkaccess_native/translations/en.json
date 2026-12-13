@@ -75,7 +75,7 @@
       },
       "push_password": {
         "title": "Web password of the terminal",
-        "description": "The terminal at {host} still uses its factory web password, known to everyone on the network. Choose a new one: 8 to 14 characters with upper case, lower case, digits and one of {specials} (no `-`, no space: the terminal refuses them, and cuts anything longer than 14 characters). Home Assistant keeps it with the device. Leave empty to keep the factory password.",
+        "description": "The terminal at {host} still uses its factory web password, known to everyone on the network. Choose a new one: 8 to 14 characters with upper case, lower case, digits and one of {specials} (no `-`, no space: the terminal refuses them, and cuts anything longer than 14 characters). Home Assistant keeps it with the device. If the terminal does not require a change, leave this empty to keep the current password.",
         "data": {
           "new_password": "New web password",
           "confirm_password": "New web password again"
@@ -83,7 +83,7 @@
       },
       "push_settings": {
         "title": "Terminal settings",
-        "description": "Settings of the terminal at {host}. Currently: ZKFinger {algorithm}, server {server}.\n\n**Changing the fingerprint algorithm erases the terminal** (users, fingerprints, logs) and restarts it. ZKFinger 10 templates can be copied from a PullSDK reader (MA500...); ZKFinger 13 recognises better but its templates only travel between ZKFinger 13 terminals.",
+        "description": "Settings of the terminal at {host}. Currently: ZKFinger {algorithm}, server {server}.\n\n**Changing the fingerprint algorithm erases the terminal** (users, fingerprints, logs) and restarts it. ZKFinger 10 templates can be copied from a PullSDK reader (MA500...) and shared with any reader; ZKFinger 13 recognises better but its templates only travel between ZKFinger 13 terminals. Keep ZKFinger 10 if you have other, older readers on the network, so fingerprints can be copied from one to another.",
         "data": {
           "algorithm": "Fingerprint algorithm",
           "threshold": "1:N matching threshold",
@@ -93,7 +93,7 @@
           "confirm_erase": "I understand the terminal will be erased"
         },
         "data_description": {
-          "threshold": "25 (lenient) to 50 (strict). 35 is the factory value; raise it if strangers' fingers are accepted, lower it if known fingers are refused.",
+          "threshold": "25 (strict) to 50 (lenient). 35 is the factory value; raise it if known fingers are refused, lower it if strangers' fingers are accepted.",
           "door_sensor": "What is wired to the door contact input of the terminal.",
           "server_address": "Address the terminal calls. Detected: Home Assistant's address on the terminal's network.",
           "confirm_erase": "Needed only when the algorithm changes."

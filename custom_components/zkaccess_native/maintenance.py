@@ -44,6 +44,8 @@ class MaintenanceMixin:
                 self._unreachable_since = None
                 self._unreachable_issue = False
                 ir.async_delete_issue(self.hass, DOMAIN, self._issue_id("unreachable"))
+                # Back online: pull any people changes missed while unreachable.
+                self._on_reachable_again()
             return
         now = time.monotonic()
         if self._unreachable_since is None:
