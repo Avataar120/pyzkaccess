@@ -324,6 +324,12 @@ When someone is enrolled at the keypad the device uploads the new records right 
   `no` is the finger number (0–9, same order as `fingerid`), `index` stays 0 (one
   template per finger). The `user` record was uploaded again just after. The base64
   templates all start with the same header bytes (`apUB…`).
+  **[verified 13/12]** on the F34 Lite in **VX10.0**: a finger enrolled at the keypad under
+  UserID 1 arrived as one `templatev10` line (`pin=1`, `fingerid=6`, 686 bytes) about 1 s after
+  the end of enrolment, **while the terminal's menu was still open**. Meanwhile every
+  `DATA QUERY` (and `DATA UPDATE` / `DELETE`) is refused with `Return=-27` until the user is
+  back on the home screen, so this upload is the only way to get the template at once: the
+  integration takes it from there and does not query the terminal during an enrolment.
 
 The server answers `<tablename>=<count received>`.
 
@@ -340,6 +346,12 @@ This gives a free, automatic backup of every fingerprint enrolled on the termina
 Latency is therefore bounded by `RequestDelay`. Door opening through the terminal is not
 needed in the reference installation (the door is driven by another device), so only
 administration commands are affected.
+
+**[verified 13/12]** Writing one command at a time costs a full poll each (`RequestDelay=1`:
+~1 s per write). The F34 Lite executes several commands given in one answer in order and
+posts their results together, so the library queues all the writes of a synchronisation
+(`ZKPush.batch()`, up to 40 per poll) and checks the results at the end: a new person with a
+fingerprint went from ~10 s to a couple of seconds.
 
 ## 6. Command reference
 
@@ -519,7 +531,9 @@ combinations, 200 other. Same values as `VerifyMode` for the C3 protocol.
 `>= 0` success. Selected errors: `-1` send failed, `-2` no response, `-7` repeated
 command, `-8` unauthorized connection, `-11` bad parameter, `-12` execution error,
 `-13` unknown command, `-14` wrong Comm Key, `-18` storage full, `-26` empty fingerprint
-template, `-27` template for an unknown user. `-100` to `-400` mirror the PullSDK
+template, `-27` template for an unknown user. **[verified 13/12]** the F34 Lite also answers
+`-27` to every data command (query, update, delete) while its menu is open (enrolment at
+the keypad); the same command succeeds once the user is back on the home screen. `-100` to `-400` mirror the PullSDK
 internal errors.
 
 ## 9. Mapping to the PullSDK (C3) implementation

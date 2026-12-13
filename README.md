@@ -32,9 +32,10 @@ can:
 - grant and revoke **door access**;
 - receive **access events in real time** (who opened which door, refused attempts...);
 - **open doors**, drive auxiliary outputs, set the clock, read and write parameters;
-- **back up and restore** a whole device, fingerprint templates included, byte for byte —
-  and even **copy users and fingerprints from one reader to another**, including from a
-  PullSDK reader (MA500) to a PUSH terminal (F34 Lite);
+- **back up and restore** a whole device, fingerprint templates included, byte for byte;
+- in Home Assistant, **manage several readers as one**: people, cards, codes and fingerprints
+  are kept by Home Assistant and written to every reader, a PullSDK reader (MA500) and a PUSH
+  terminal (F34 Lite) side by side;
 
 from Linux, macOS, Windows, a Raspberry Pi or a container, with no dependency at all.
 
@@ -91,7 +92,8 @@ real-time log). Panels and readers managed by ZKAccess should work.
 ZKTeco's newer **Security PUSH / ADMS push** protocol, spoken by modern standalone
 terminals. The terminal is set to point at Home Assistant and pushes everything to it —
 **no inbound port on the reader, works great behind NAT.** The integration can even
-switch a device into PUSH mode and copy an MA500's users and fingerprints onto it.
+switch a device into PUSH mode; it then receives the same people and fingerprints as your
+other readers.
 
 | Device | Status |
 |---|---|
@@ -420,10 +422,11 @@ in that folder).
    that gets its address by DHCP on Home Assistant's network is also offered by itself
    (*Discovered*), and its new address is picked up when it changes.
    - For a **PUSH terminal** (e.g. **F34 Lite**), the wizard logs in to its web page (the
-     password is **not** stored), switches it to **A&C PUSH** after warning you that this
+     web login is kept in the integration's configuration, like any integration's credentials,
+     for the terminal's settings menu; it never appears in diagnostics), switches it to **A&C PUSH** after warning you that this
      erases the terminal, writes Home Assistant's address as its server, and waits for its
-     first contact — then you can **copy the users and fingerprints of another reader** (even
-     an MA500) straight onto it.
+     first contact. It then receives the people, cards, codes and fingerprints Home Assistant
+     already manages (see *Several readers* below).
 2. Open **Access control** in the sidebar.
 
 The device's address, port or password changed? **Settings → Devices & services → ZKAccess
@@ -502,10 +505,14 @@ Disabling a person also disables their phones; each phone can also be disabled o
 
 | Tab | What you can do |
 |---|---|
-| **People** | list, search, create; per person: a two-hand view of enrolled fingers with their category, move a finger to another category, delete it; cards and codes per category; paired phones; enable / disable all access (rights are remembered and restored); switch each category on or off for that person (*Active* column: the device refuses its credentials and Home Assistant sees them as denied); link to a Home Assistant person; delete. UserIDs that do not follow the numbering (e.g. enrolled on the keypad) are listed as **Unassigned** and can be attached to a person. |
-| **Activity** | live log with names, category, method (fingerprint, card, code, remote) and second presentations; filters; unknown cards can be assigned in one click |
-| **Door** | open / hold open / close the lock relay; door settings written to the device (relay time, door sensor, open-door alarm delay, verification mode, free-passage time zone, relock on close); device clock; cancel alarm |
-| **Settings** | numbering, action categories (incl. toggle), second-presentation delay, NFC tags for phones, automatic backups (on every change, nightly, retention), download / restore / import, keypad notifications, reader polling interval (0.3 to 3 s, applied live), name of the page in the sidebar, and — when several readers are configured — automatic synchronisation with the other readers |
+| **People** | list, search, create; per person: a two-hand view of enrolled fingers with their category, move a finger to another category or another finger, delete it (in one format or all); cards and codes per category; paired phones; enable / disable all access; switch each category on or off for that person (*Active* column: the readers refuse its credentials and Home Assistant sees them as denied); link to a Home Assistant person; delete. Every finger, card and code shows a dot per reader: held, being written, missing in that reader's fingerprint format. |
+| **To assign** | credentials added on a reader without a request from Home Assistant (a user, card, code or finger enrolled at the keypad): taken off the reader and kept here, fingerprint template included, to be given to a person and category (then written to every reader) or deleted |
+| **Activity** | live log with names, reader, category, method (fingerprint, card, code, remote) and second presentations; filters; unknown cards can be assigned in one click |
+| **Devices** | every reader with its state (aligned / isolated / new, online, fingerprint format) and an *Align* button; per reader: door (open / hold open / close, door settings written to the device, clock, cancel alarm), backups (download / restore / import), response time, polling interval, maintenance |
+| **Settings** | for the whole installation: numbering, action categories (incl. toggle), second-presentation delay, NFC tags for phones, automatic backups, keypad notifications, name of the page in the sidebar |
+
+The top right of the page says how many readers are up to date, or what is running on them
+(synchronisation, check, enrollment, identification).
 
 **Enrolling a fingerprint.** Fingerprints are captured by the device itself (there is no
 remote enrollment command). Click a free finger on the hand, pick its category: the page
@@ -513,7 +520,14 @@ shows the exact keys to type on the device keypad (`* #`, admin code, `3`, the U
 and detects the new fingerprint by itself. The page creates the UserID first, so the keypad
 menu is `3` (backup fingerprint, adds a finger to an existing user); menu `1` (add user)
 refuses an existing UserID. A UserID can hold several fingers: enroll them one after the
-other with menu `3`.
+other with menu `3`. With several readers, the page first asks which reader to enroll on; the
+new fingerprint is then written to every reader that uses the same fingerprint format.
+
+On a **PUSH terminal** (F34 Lite...), the steps are the terminal's own: *Menu > User Mgt. >
+New User*, UserID **1**, *Fingerprint*. The terminal uploads the new template by itself about
+a second later (even while its menu is still open); Home Assistant attaches it to the person
+and finger chosen in the page, writes it to the other readers at once, then to the terminal
+under the person's UserID, and deletes UserID 1.
 
 **Identifying a finger.** The device reports which UserID recognized a finger, not which
 of its fingerprints. *Identify a finger* (on a person, or from a free finger: *Already
@@ -545,23 +559,31 @@ restarted, the device froze or was switched off), the journal left on disk is se
 the next poll, retried every minute until it succeeds, with a notification; nothing else
 (identification, automatic backup) runs meanwhile. The journal holds biometric data: it
 is kept next to the backups, readable by Home Assistant only, and removed once settled.
-Fingerprints or UserIDs that disappear from the device without an operation of Home
-Assistant (keypad, other software, device fault) raise a notification pointing to the
-backups.
+Fingerprints or UserIDs that disappear from a reader without an operation of Home
+Assistant (keypad, other software, device fault) isolate that reader (see below).
 
 **Learning a card.** Click *Learn a card* and present the card: the device reports it as
 unknown, the page shows its number and writes it to the chosen person and category.
 
-**Keeping several readers in sync.** With more than one reader, a *Synchronise the other
-readers* switch appears in **Settings → General**. Turn it on for each reader you want in the
-group: any change to a person on one of them — the user record, cards, keypad codes, opening
-rights, enable/disable, and deletions — is replayed on the others that also have it on and use
-the same numbering scheme. Fingerprint templates travel only towards readers that use the same
-algorithm (ZKFinger 10 vs 13), so a V13 terminal next to a V10 reader receives users, cards
-and codes but keeps its own fingerprints. Turning the switch on merges the reader's current
-people into the group at once; a reader offline during a change catches up (merge) when it is
-reachable again. A reader on a different numbering scheme cannot be synced and is skipped with
-a notification.
+**Several readers: Home Assistant is the source of truth.** Home Assistant keeps the list
+of people, cards, keypad codes and fingerprint templates (in a private store, readable by
+Home Assistant only) and writes it to every reader; only the difference is written. At the
+update to 0.7 the list is built from the first PullSDK reader, and a reader that already
+holds it is not rewritten. Afterwards:
+
+- a change made in Home Assistant goes to every reader (one that is offline catches up when it
+  is back);
+- fingerprints go to every reader of the same format (ZKFinger 10 or 13). A reader in another
+  format keeps its own copy of the same finger, and the page warns while a finger is missing
+  in one of the formats in use;
+- fingers carry the same number on every reader: the physical finger (0 = left little finger
+  … 9 = right little finger);
+- a credential added on a reader without a request (finger, card or code enrolled at the
+  keypad) is taken off it and listed in **To assign**;
+- a reader changed behind Home Assistant in any other way (a user or fingerprint deleted, a
+  card changed) is **isolated**: nothing more is written to it until you click *Align* in
+  **Devices**, which first lists what it holds that Home Assistant does not know (to assign),
+  then rewrites it.
 
 ### Dashboard card
 

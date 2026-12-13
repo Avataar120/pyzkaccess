@@ -479,3 +479,20 @@ async def test_push_enrollment_through_temporary_user(hass: HomeAssistant, termi
     assert not msg["success"] and "UserID 1 belongs to a person" in msg["error"]["message"]
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+async def test_diagnostics_hide_the_terminal_web_login(hass: HomeAssistant, terminal, push_port):
+    """The terminal's web login is kept in the entry (reconfigure menu): never in diagnostics."""
+    from custom_components.zkaccess_native.const import CONF_WEB_PASSWORD, CONF_WEB_USER
+    from custom_components.zkaccess_native.diagnostics import async_get_config_entry_diagnostics
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=SERIAL, title="Garage",
+                            data={CONF_PROTOCOL: PROTOCOL_PUSH, CONF_SERIAL: SERIAL, CONF_HOST: "127.0.0.1",
+                                  CONF_PUSH_PORT: push_port, CONF_WEB_USER: "admin",
+                                  CONF_WEB_PASSWORD: "S3cret-web-pw"})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    text = str(await async_get_config_entry_diagnostics(hass, entry))
+    assert "S3cret-web-pw" not in text and "'admin'" not in text
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()

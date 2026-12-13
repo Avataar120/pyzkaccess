@@ -8,7 +8,8 @@ from homeassistant.core import HomeAssistant
 
 from . import ZKConfigEntry
 
-REDACT = {"password", "host", "name", "person_name", "ha_person", "card", "phone", "device_id",
+REDACT = {"password", "web_password", "web_user", "host", "name", "person_name", "ha_person", "card", "phone",
+          "device_id",
           "serial", "unique_id", "title", "entity_id"}
 
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-13)
 
 - **PUSH terminals** (A&C PUSH / "Security PUSH" protocol, F34 Lite and similar): the terminal
   connects to Home Assistant instead of being polled. New library modules:
@@ -13,7 +13,7 @@
     and a search of terminal web pages on a network;
   - `pyzkaccess_native.push_emulator`: a simulated PUSH terminal for tests.
 - Integration: the search also lists PUSH terminals (by their web page); the wizard logs in to
-  the web page (password not stored), switches the terminal to A&C PUSH after a warning (it
+  the web page (login kept in the entry for the settings menu, redacted from diagnostics), switches the terminal to A&C PUSH after a warning (it
   erases the terminal), writes Home Assistant's address as its server and waits for its first
   contact. One PUSH server per port (default 8088, TLS with a self-signed certificate) is
   shared by all PUSH terminals. A DHCP-discovered ZKTeco device without TCP 4370 is offered as
@@ -23,19 +23,35 @@
   from the panel, the template's `FingerID` is rewritten on the device to the physical finger
   number (0 = left little finger … 9 = right little finger), swapping with whatever template
   already held that number. Works on PullSDK readers and PUSH terminals.
-- **Automatic synchronisation between readers** (new *General* setting, shown when several
-  readers are configured): a reader with the option on mirrors every change to a person
-  (user record, cards, keypad codes, opening rights, enable/disable, and deletions) to the
-  other readers that also have it on and share the same numbering scheme. Fingerprint
-  templates are mirrored only towards readers that use the same algorithm (ZKFinger 10 vs 13);
-  an incompatible reader still receives users, cards and codes. A reader offline during a
-  change catches up (non-destructive merge) when it comes back. Readers with a different
-  numbering scheme are skipped with a notification. New module `sync.py`.
+- **Home Assistant is the source of truth** (0.7.0): one list of persons, cards, keypad codes
+  and fingerprints is kept by Home Assistant (private store `.storage/zkaccess_native.reference`,
+  templates included) and written to every reader. It is built once, at the update, from the
+  first PullSDK reader (nothing is rewritten on a reader that already holds it).
+  - Each reader is compared with what was last written there and only the difference is
+    written. A change made behind Home Assistant isolates the reader (nothing more is written
+    to it) until it is aligned from the *Devices* tab; credentials added on a reader without a
+    request (card, code, finger enrolled at the keypad) are taken off it and listed in the new
+    **To assign** tab, with their template, to be given to a person or deleted.
+  - A fingerprint goes to every reader of its algorithm (ZKFinger 10 / 13); a finger enrolled in
+    both formats is one entry. The panel shows, for every person, card, code and finger, whether
+    each reader holds it, and alerts when a finger is missing in a reader's format.
+  - Fingers are numbered by physical finger on every reader (0 = left little finger …
+    9 = right little finger).
+  - Settings are split: installation-wide (categories, numbering, notifications, panel title)
+    and per reader (door, backups, maintenance). The 0.6 per-reader synchronisation option and
+    the "copy people from another reader" step are removed.
+  - The panel says at the top right what runs on the readers (synchronisation, check,
+    enrollment, identification). Enrollment and identification ask which reader to use.
 - **Fingerprint enrollment on PUSH terminals** (F34 Lite...): the panel gives the terminal's own
-  steps (*Menu > User Mgt. > New User*, UserID **1**, *Fingerprint*). As soon as the fingerprint is
-  saved, Home Assistant moves it to the person's category and the finger chosen in the panel,
-  then deletes UserID 1 (journaled: put back if anything fails). Refused when a UserID 1 already
-  exists on the terminal; no "new user" / "disappeared" notification for the temporary UserID.
+  steps (*Menu > User Mgt. > New User*, UserID **1**, *Fingerprint*) at once, without asking the
+  terminal anything. The terminal uploads the new template by itself about a second after the
+  enrollment, even while its menu is open (it then refuses queries): Home Assistant takes it from
+  that upload, writes it to the other readers at once and to the terminal under the person's
+  UserID, then deletes UserID 1. Refused when UserID 1 belongs to a person (plain numbering).
+- Library, PUSH: `ZKPush.take_uploaded_templates()` (templates uploaded by the terminal),
+  `ZKPush.batch()` (writes sent in one poll instead of one poll each), `save_user`/`save_template`
+  write without reading first, a terminal that never sends its rights back is not asked again,
+  and detaching a terminal wakes the commands waiting for it.
 
 ## 0.6.7 - 2026-11-29
 

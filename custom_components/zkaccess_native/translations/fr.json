@@ -113,13 +113,6 @@
           "ip": "Pour une adresse fixe seulement (les autres champs aussi)."
         }
       },
-      "push_copy": {
-        "title": "Personnes",
-        "description": "Copier sur ce terminal les personnes d'un lecteur déjà configuré (noms, catégories, cartes, codes et droits). Les empreintes ne sont copiées que depuis un lecteur du même algorithme (ce terminal : ZKFinger {algorithm} ; lecteurs PullSDK comme le MA500 : ZKFinger 10). Sinon les doigts sont à réenrôler.",
-        "data": {
-          "copy_from": "Copier depuis"
-        }
-      },
       "push_menu": {
         "title": "Terminal PUSH",
         "description": "Que modifier sur le terminal {host} ?",
@@ -127,8 +120,7 @@
           "push_settings": "Réglages et adresse de Home Assistant",
           "push_network": "Adresse du terminal (fixe / DHCP)",
           "push_password": "Mot de passe web",
-          "push_login": "Identifiants web (adresse, utilisateur, mot de passe, port)",
-          "push_copy": "Copier les personnes d'un autre lecteur"
+          "push_login": "Identifiants web (adresse, utilisateur, mot de passe, port)"
         }
       }
     },
@@ -454,11 +446,6 @@
         "keep": "Garder l'adresse actuelle",
         "static": "Adresse fixe",
         "dhcp": "DHCP"
-      }
-    },
-    "copy_from": {
-      "options": {
-        "none": "Personne (terminal vide)"
       }
     }
   },

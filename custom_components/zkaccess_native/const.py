@@ -29,8 +29,6 @@ PUSH_CONTACT_TIMEOUT_SECONDS = 90
 #: PUSH: login of the terminal's web page, kept to change its settings later and to repair it
 CONF_WEB_USER = "web_user"
 CONF_WEB_PASSWORD = "web_password"
-#: PUSH set-up: entry whose people are copied once the new terminal is set up (then removed)
-CONF_COPY_FROM = "copy_from"
 #: PUSH: a terminal that has not called for this long gets a (fixable) repair issue
 PUSH_ISSUE_SECONDS = 10 * 60
 DEFAULT_POLL_INTERVAL = 1.0  # seconds between two real-time log polls
