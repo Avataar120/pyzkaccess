@@ -7,6 +7,19 @@
  */
 
 const DOMAIN = "zkaccess_native";
+// zkenroll-agent: USB fingerprint reader of the PC the panel is open on (listens on this PC only).
+const AGENT_URL = "http://127.0.0.1:47120";
+const AGENT_RUNNING = ["starting", "place_finger", "other_finger", "lift_finger"];
+const AGENT_SEEN = "zkaccess_native.agent_seen";
+const LAST_READER = "zkaccess_native.enroll_reader";
+const AGENT_MIN_VERSION = "0.3.0";
+const AGENT_DOWNLOAD = "https://github.com/Avataar120/pyzkaccess/releases/latest/download/zkenroll-agent.exe";
+const DRIVER_URL = "https://www.zkteco.com/en/ZKFingerSDKforWindows/ZKFinger-SDK-for-Windows";
+const versionBelow = (a, b) => {
+  const x = String(a || "0").split(".").map(Number), y = String(b).split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+  return false;
+};
 
 // Physical fingers, ZKTeco order: 0 = left little ... 4 = left thumb, 5 = right thumb ... 9 = right little.
 const FINGER_KEYS = ["little", "ring", "middle", "index", "thumb", "thumb", "index", "middle", "ring", "little"];
@@ -152,6 +165,48 @@ const I18N = {
     reader_for_enroll: "Reader to enroll on", reader_for_identify: "Reader to place the finger on", reader_unavailable: "not available ({r})",
     enroll_spread: "Fingerprint saved in Home Assistant: sending it to the readers…",
     enroll_spread_done: "Fingerprint on every reader of its format.",
+    enroll_preparing: "Preparing the reader (creating UserID {u})… You can already type * #, the admin code and 3; type the UserID once this message is gone.",
+    enroll_prep_error: "The reader could not be prepared: {e}",
+    keypad_note: "The reader asks for the finger 3 times. Home Assistant picks up the new fingerprint by itself and sends it to the other readers.",
+    usb_reader: "USB reader of this PC", usb_ready: "ZKFinger V10 · ready", usb_checking: "looking for zkenroll-agent…",
+    usb_st_absent: "not set up on this PC", usb_st_unpaired: "this page is not allowed yet", usb_st_old: "agent to update",
+    usb_st_driver: "ZKTeco driver missing", usb_st_noreader: "no reader plugged in",
+    usb_g_absent_title: "To enroll with a USB fingerprint reader plugged into this PC",
+    usb_g_buy: "Reader to use: a <b>ZKTeco</b> USB fingerprint reader supported by the ZKFinger SDK 10 driver, for example the <b>SLK20R</b> (tested), the Live20R or the ZK9500. Windows Hello readers and readers of other brands do not work.",
+    usb_starting: "starting zkenroll-agent…",
+    usb_g_running: "Already installed on this PC: start it", usb_g_start: "Start zkenroll-agent",
+    usb_g_running_hint: "The browser asks <b>“Open zkenroll-agent?”</b>: tick <b>Always allow</b>, then click <b>Open</b>. This window finds the agent within a few seconds.",
+    usb_g_install: "First time on this PC: install it (once, about one minute)",
+    usb_g_i1: "Download zkenroll-agent.exe", usb_g_i1b: "(from the pyzkaccess releases on GitHub).",
+    usb_g_i2: "Open the downloaded file. Windows shows <b>“Windows protected your PC”</b>: click <b>More info</b>, then <b>Run anyway</b> (the program is not signed by a paid certificate).",
+    usb_g_i3: "The agent asks <b>“Install zkenroll-agent on this PC?”</b>: click <b>Yes</b>. No administrator rights are needed.",
+    usb_g_i4: "If it says the <b>ZKTeco driver</b> is missing, follow its explanations (download from ZKTeco, install, then unplug and plug the reader in again).",
+    usb_g_i5: "Come back here: this window finds the agent by itself within a few seconds.",
+    usb_g_lna: "The agent runs (fingerprint icon next to the clock) but is not found? If your browser asked to access <b>devices on your local network</b>, answer <b>Allow</b>. Otherwise click the icon left of the address bar > <b>Site settings</b> > <b>Local network access</b> > <b>Allow</b>, then reload the page.",
+    usb_g_pair_title: "Last step: allow this page to use the reader of this PC",
+    usb_g_pair_btn: "Allow this page",
+    usb_g_p1: "Click <b>Allow this page</b> below.",
+    usb_g_p2: "Your browser asks <b>“Open zkenroll-agent?”</b>: tick <b>Always allow</b> and click <b>Open</b>.",
+    usb_g_p3: "The agent opens a window <b>“A Home Assistant page asks to use your fingerprint reader”</b> showing <span class=\"mono\">{o}</span>: it must be exactly the address of this page. Click <b>Yes</b>.",
+    usb_g_p4: "This window updates by itself.",
+    usb_g_old_title: "This PC has zkenroll-agent {v}: version {min} or later is needed.",
+    usb_g_old: "Download the new version and open it: it replaces the old one (same steps as the first installation).",
+    usb_g_driver_title: "The ZKTeco fingerprint driver is not installed on this PC.",
+    usb_g_d1: "Open the ZKTeco page and download <b>ZKFinger SDK for Windows</b> (a free ZKTeco account may be asked).",
+    usb_g_d1btn: "ZKTeco download page",
+    usb_g_d2: "Open the .rar archive (Windows 11 opens it, otherwise 7-Zip) and run its setup program.",
+    usb_g_d3: "Windows asks <b>“Do you want to allow this app to make changes to your device?”</b>: click <b>Yes</b>.",
+    usb_g_d4: "Unplug the reader and plug it in again. This window updates by itself.",
+    usb_g_noreader_t: "No USB fingerprint reader found on this PC",
+    usb_g_noreader: "Plug the USB fingerprint reader into this PC. If it is plugged in, unplug it and plug it in again (and close ZKAccess if it is open).",
+    usb_not_ready: "The USB reader of this PC is not ready yet: follow the steps shown.",
+    usb_place: "Place the finger on the USB reader ({n}/3)", usb_again: "Place the same finger again ({n}/3)",
+    usb_lift: "Lift the finger", usb_other: "That was another finger: lift it, then place the same finger again",
+    usb_saving: "Saving the fingerprint…", usb_busy: "The USB reader is already enrolling a finger.",
+    usb_err_reader_busy: "The USB reader is used by another program (ZKAccess?). Close it and try again.",
+    usb_err_no_reader: "No USB fingerprint reader plugged into this PC.", usb_err_sdk: "ZKTeco fingerprint driver missing or not working on this PC.",
+    usb_err_timeout: "No finger on the USB reader. Try again.", usb_err_merge: "The 3 presses did not match well enough. Try again.",
+    usb_err_lost: "Lost contact with zkenroll-agent.", usb_err_import: "The fingerprint could not be saved: {e}", usb_cancelled: "Enrollment cancelled.", usb_retry: "Try again",
     formats: "Formats", format_v: "ZKFinger V{v}", on_readers: "On the readers",
     delete_format: "Delete the V{v} template only",
     to_assign_title: "To assign", to_assign_help: "Found on a reader without a request from Home Assistant (enrolled or typed on the reader's own menu). Already removed from the readers: assign each one to a person, or delete it.",
@@ -306,6 +361,48 @@ const I18N = {
     reader_for_enroll: "Lecteur sur lequel enregistrer", reader_for_identify: "Lecteur sur lequel poser le doigt", reader_unavailable: "indisponible ({r})",
     enroll_spread: "Empreinte enregistrée dans Home Assistant : envoi aux lecteurs…",
     enroll_spread_done: "Empreinte présente sur tous les lecteurs de son format.",
+    enroll_preparing: "Préparation du lecteur (création de l'UserID {u})… Vous pouvez déjà taper * #, le code admin et 3 ; tapez l'UserID quand ce message a disparu.",
+    enroll_prep_error: "Le lecteur n'a pas pu être préparé : {e}",
+    keypad_note: "Le lecteur demande le doigt 3 fois. Home Assistant récupère ensuite la nouvelle empreinte tout seul et l'envoie aux autres lecteurs.",
+    usb_reader: "Lecteur USB de ce PC", usb_ready: "ZKFinger V10 · prêt", usb_checking: "recherche de zkenroll-agent…",
+    usb_st_absent: "pas encore installé sur ce PC", usb_st_unpaired: "cette page n'est pas encore autorisée", usb_st_old: "agent à mettre à jour",
+    usb_st_driver: "pilote ZKTeco absent", usb_st_noreader: "aucun lecteur branché",
+    usb_g_absent_title: "Pour enregistrer avec un lecteur d'empreintes USB branché sur ce PC",
+    usb_g_buy: "Lecteur à utiliser : un lecteur d'empreintes USB <b>ZKTeco</b> pris en charge par le pilote ZKFinger SDK 10, par exemple le <b>SLK20R</b> (testé), le Live20R ou le ZK9500. Les lecteurs Windows Hello et ceux d'autres marques ne fonctionnent pas.",
+    usb_starting: "démarrage de zkenroll-agent…",
+    usb_g_running: "Déjà installé sur ce PC : démarrez-le", usb_g_start: "Démarrer zkenroll-agent",
+    usb_g_running_hint: "Le navigateur demande <b>« Ouvrir zkenroll-agent ? »</b> : cochez <b>Toujours autoriser</b>, puis cliquez sur <b>Ouvrir</b>. Cette fenêtre trouve l'agent en quelques secondes.",
+    usb_g_install: "Première fois sur ce PC : installez-le (une seule fois, environ une minute)",
+    usb_g_i1: "Télécharger zkenroll-agent.exe", usb_g_i1b: "(depuis les versions publiées de pyzkaccess sur GitHub).",
+    usb_g_i2: "Ouvrez le fichier téléchargé. Windows affiche <b>« Windows a protégé votre ordinateur »</b> : cliquez sur <b>Informations complémentaires</b>, puis sur <b>Exécuter quand même</b> (le programme n'est pas signé par un certificat payant).",
+    usb_g_i3: "L'agent demande <b>« Installer zkenroll-agent sur ce PC ? »</b> : cliquez sur <b>Oui</b>. Aucun droit administrateur n'est demandé.",
+    usb_g_i4: "S'il indique que le <b>pilote ZKTeco</b> manque, suivez ses explications (téléchargement chez ZKTeco, installation, puis débrancher et rebrancher le lecteur).",
+    usb_g_i5: "Revenez ici : cette fenêtre trouve l'agent toute seule en quelques secondes.",
+    usb_g_lna: "L'agent tourne (icône d'empreinte près de l'horloge) mais n'est pas trouvé ? Si votre navigateur a demandé d'accéder aux <b>appareils de votre réseau local</b>, répondez <b>Autoriser</b>. Sinon cliquez sur l'icône à gauche de l'adresse > <b>Paramètres du site</b> > <b>Accès au réseau local</b> > <b>Autoriser</b>, puis rechargez la page.",
+    usb_g_pair_title: "Dernière étape : autoriser cette page à utiliser le lecteur de ce PC",
+    usb_g_pair_btn: "Autoriser cette page",
+    usb_g_p1: "Cliquez sur <b>Autoriser cette page</b> ci-dessous.",
+    usb_g_p2: "Le navigateur demande <b>« Ouvrir zkenroll-agent ? »</b> : cochez <b>Toujours autoriser</b> puis cliquez sur <b>Ouvrir</b>.",
+    usb_g_p3: "L'agent ouvre une fenêtre <b>« Une page Home Assistant demande à utiliser votre lecteur d'empreintes »</b> avec l'adresse <span class=\"mono\">{o}</span> : ce doit être exactement l'adresse de cette page. Cliquez sur <b>Oui</b>.",
+    usb_g_p4: "Cette fenêtre se met à jour toute seule.",
+    usb_g_old_title: "Ce PC a zkenroll-agent {v} : la version {min} ou plus récente est nécessaire.",
+    usb_g_old: "Téléchargez la nouvelle version et ouvrez-la : elle remplace l'ancienne (mêmes étapes que la première installation).",
+    usb_g_driver_title: "Le pilote d'empreintes ZKTeco n'est pas installé sur ce PC.",
+    usb_g_d1: "Ouvrez la page ZKTeco et téléchargez <b>ZKFinger SDK for Windows</b> (un compte ZKTeco gratuit peut être demandé).",
+    usb_g_d1btn: "Page de téléchargement ZKTeco",
+    usb_g_d2: "Ouvrez l'archive .rar (Windows 11 sait l'ouvrir, sinon 7-Zip) et lancez son programme d'installation.",
+    usb_g_d3: "Windows demande <b>« Voulez-vous autoriser cette application à apporter des modifications à votre appareil ? »</b> : cliquez sur <b>Oui</b>.",
+    usb_g_d4: "Débranchez le lecteur puis rebranchez-le. Cette fenêtre se met à jour toute seule.",
+    usb_g_noreader_t: "Aucun lecteur d'empreintes USB trouvé sur ce PC",
+    usb_g_noreader: "Branchez le lecteur d'empreintes USB sur ce PC. S'il est branché, débranchez-le puis rebranchez-le (et fermez ZKAccess s'il est ouvert).",
+    usb_not_ready: "Le lecteur USB de ce PC n'est pas encore prêt : suivez les étapes affichées.",
+    usb_place: "Posez le doigt sur le lecteur USB ({n}/3)", usb_again: "Reposez le même doigt ({n}/3)",
+    usb_lift: "Levez le doigt", usb_other: "Ce n'était pas le même doigt : levez-le, puis reposez le même doigt",
+    usb_saving: "Enregistrement de l'empreinte…", usb_busy: "Le lecteur USB est déjà en train d'enregistrer un doigt.",
+    usb_err_reader_busy: "Le lecteur USB est utilisé par un autre programme (ZKAccess ?). Fermez-le et réessayez.",
+    usb_err_no_reader: "Aucun lecteur d'empreinte USB branché sur ce PC.", usb_err_sdk: "Pilote d'empreinte ZKTeco absent ou en panne sur ce PC.",
+    usb_err_timeout: "Aucun doigt sur le lecteur USB. Réessayez.", usb_err_merge: "Les 3 appuis ne concordent pas assez. Réessayez.",
+    usb_err_lost: "Contact perdu avec zkenroll-agent.", usb_err_import: "L'empreinte n'a pas pu être enregistrée : {e}", usb_cancelled: "Enregistrement annulé.", usb_retry: "Réessayer",
     formats: "Formats", format_v: "ZKFinger V{v}", on_readers: "Sur les lecteurs",
     delete_format: "Supprimer seulement le modèle V{v}",
     to_assign_title: "À affecter", to_assign_help: "Trouvés sur un lecteur sans demande de Home Assistant (enregistrés ou tapés dans le menu du lecteur). Déjà retirés des lecteurs : affectez chacun à une personne, ou supprimez-le.",
@@ -626,9 +723,12 @@ class ZkAccessPanel extends HTMLElement {
       const m = this._s.modal;
       // Enrollment: on the reader it was started on (not necessarily the one shown).
       if (msg.enroll && m?.kind === "enroll" && msg.entry_id === m.entry) {
-        m.step = msg.enroll.state === "done" ? "spread" : msg.enroll.state === "error" ? "error" : "timeout";
-        m.error = msg.enroll.error || null;
-        this._reloadRef();
+        if (msg.enroll.state === "waiting") m.preparing = false;      // UserID ready on the reader
+        else {
+          m.step = msg.enroll.state === "done" ? "spread" : msg.enroll.state === "error" ? "error" : "timeout";
+          m.error = msg.enroll.error || null; m.preparing = false; m.prepError = msg.enroll.stage === "prepare";
+          this._reloadRef();
+        }
       }
       // Identification: on the reader it was started on (not necessarily the one shown).
       if (msg.identify && m?.kind === "identify" && msg.entry_id === m.entry) Object.assign(m, { id: msg.identify });
@@ -701,11 +801,20 @@ class ZkAccessPanel extends HTMLElement {
         m.digit = Number(this.shadowRoot.querySelector("input[name=cat]:checked")?.value ?? 0);
         m.entry = this.shadowRoot.querySelector("input[name=reader]:checked")?.value;
         if (!m.entry) return;
+        localStorage.setItem(LAST_READER, m.entry);
+        if (m.entry === "usb") {
+          if (!this.agentUsable(m.agent)) { this.toast(this.t("usb_not_ready"), true); return; }
+          clearTimeout(m.probeTimer); await this.usbStart(m); break;
+        }
         const r = await this.call("enroll/start", { entry_id: m.entry, person: m.person, digit: m.digit, physical: m.physical });
-        m.user_id = r.user_id; m.temp = r.temp ?? null; m.step = "wait"; break;
+        m.user_id = r.user_id; m.temp = r.temp ?? null; m.step = "wait"; m.preparing = r.state === "preparing"; break;
       }
+      case "usb-launch": this.launchAgent("start"); return;
+      case "usb-pair": this.launchAgent("pair", `?origin=${encodeURIComponent(location.origin)}`); return;
+      case "usb-retry": Object.assign(s.modal, { step: "choose", usb: null, usbMode: false, error: null }); this.probeAgent(s.modal); break;
       case "enroll-cancel":
         if (s.modal?.step === "wait") await this.ws("enroll/cancel", { entry_id: s.modal.entry }).catch(() => {});
+        if (s.modal?.step === "usb") { this.usbStop(); await this.agent("/enroll/cancel", "POST").catch(() => {}); }
         s.modal = null; await this.refresh(); return;
       case "learn-card": s.modal = { kind: "card", person: d.p ? Number(d.p) : (s.person ?? this.persons()[0]?.num ?? null),
         digit: Number(d.d ?? 0), slot: d.s ?? "auto", card: d.card ? Number(d.card) : null, cardInput: d.card || "" }; break;
@@ -743,6 +852,7 @@ class ZkAccessPanel extends HTMLElement {
           this.toast(this.t("aligned_ok", { w: r.writes, q: r.to_assign })); await this.refresh(); } }; break;
       case "confirm-ok": { const m = s.modal; s.modal = null; this.render(); await m.then(); break; }
       case "close-modal":
+        if (s.modal?.kind === "enroll" && s.modal.step === "usb") { this.usbStop(); this.agent("/enroll/cancel", "POST").catch(() => {}); }
         if (s.modal?.kind === "identify") {
           if (this.identifyActive(s.modal)) await this.ws("identify/cancel", { entry_id: s.modal.entry }).catch(() => {});
           s.modal = null; await this.refresh(); return;
@@ -868,7 +978,159 @@ class ZkAccessPanel extends HTMLElement {
   identifyActive(m) { return ["starting", "waiting", "unknown", "isolating", "again", "notyet", "other", "restoring"].includes(m?.id?.state); }
 
   openEnroll(physical) {
-    this._s.modal = { kind: "enroll", person: this._s.person, physical, step: "choose" };
+    // The reader used last time is chosen again (the USB reader of the PC included): the
+    // agent is only looked for once the USB reader is chosen (no local network request,
+    // nor browser prompt, for the other readers).
+    const usable = (r) => r.algorithm && r.online && r.state === "aligned" && !r.busy;
+    const last = localStorage.getItem(LAST_READER);
+    const reader = last === "usb" || this.readers().some((r) => r.entry_id === last && usable(r)) ? last
+      : this.readers().find(usable)?.entry_id || "usb";
+    this._s.modal = { kind: "enroll", person: this._s.person, physical, step: "choose", reader, cat: "0" };
+    if (reader === "usb") this.probeAgent(this._s.modal);
+  }
+
+  /** A reader or category picked in the enrollment window: kept across re-renders. */
+  pickEnroll(name, value) {
+    const m = this._s.modal;
+    if (m?.kind !== "enroll" || m.step !== "choose") return;
+    if (name === "cat") { m.cat = value; return; }
+    m.reader = value;
+    if (value === "usb") this.probeAgent(m);
+    else clearTimeout(m.probeTimer);
+    this.render();
+  }
+
+  // ------------------------------------------------- USB reader (zkenroll-agent)
+  async agent(path, method = "GET") {
+    const r = await fetch(AGENT_URL + path, { method, cache: "no-store", signal: AbortSignal.timeout(3000) });
+    if (!r.ok && r.status !== 409) throw new Error(`HTTP ${r.status}`);
+    return { status: r.status, body: await r.json() };
+  }
+
+  // Followed every 2 s while the reader is being chosen: the window updates by itself while the
+  // user installs, starts or allows the agent.
+  async probeAgent(m) {
+    clearTimeout(m.probeTimer);
+    let a;
+    try { a = (await this.agent("/status")).body; } catch (e) { a = { absent: true }; }
+    if (!a.absent) localStorage.setItem(AGENT_SEEN, "1");
+    else if (!m.agent && !m.autoStart && localStorage.getItem(AGENT_SEEN)) {
+      // The agent was already used in this browser: start it at once, still within the click
+      // that opened the window (the browser asks to open zkenroll-agent unless always allowed).
+      m.autoStart = Date.now();
+      this.launchAgent("start");
+    }
+    let changed = JSON.stringify(a) !== JSON.stringify(m.agent);
+    if (m.autoStart && !m.autoStartOver && Date.now() - m.autoStart >= 20000) changed = m.autoStartOver = true;
+    m.agent = a;
+    if (this._s.modal !== m || m.step !== "choose" || m.reader !== "usb") return;
+    if (changed) this.render();
+    m.probeTimer = setTimeout(() => this.probeAgent(m), 2000);
+  }
+
+  /** absent | old | unpaired | driver | noreader | ready (null while looking). */
+  agentState(a) {
+    if (!a) return null;
+    if (a.absent) return "absent";
+    if (versionBelow(a.version, AGENT_MIN_VERSION)) return "old";
+    if (!a.paired) return "unpaired";
+    if (a.sdk !== "ok") return "driver";
+    if (!(a.readers > 0) && !a.busy) return "noreader";
+    return "ready";
+  }
+
+  agentUsable(a) { return this.agentState(a) === "ready"; }
+
+  /** Opens a zkenroll:// link (the browser asks to open zkenroll-agent). Runs within the click. */
+  launchAgent(action, query = "") {
+    const a = document.createElement("a");
+    a.href = `zkenroll://${action}${query}`;
+    a.style.display = "none";
+    this.shadowRoot.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  renderUsbGuide(m) {
+    const st = this.agentState(m.agent);
+    if (!st || st === "ready") return "";
+    const box = (title, body) => `<div style="border:1px solid var(--zk-line);border-radius:12px;padding:12px 14px;margin-top:4px">
+      <b style="font-weight:500">${title}</b>${body}</div>`;
+    const ol = (items) => `<ol style="margin:8px 0 0;padding-left:20px;line-height:1.5">${items.map((i) => `<li style="margin-bottom:4px">${i}</li>`).join("")}</ol>`;
+    const dl = `<a class="btn" href="${AGENT_DOWNLOAD}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">${this.t("usb_g_i1")}</a>`;
+    const buy = `<div class="muted" style="margin-top:6px">${this.t("usb_g_buy")}</div>`;
+    if (st === "absent") return box(this.t("usb_g_absent_title"), `${buy}
+      <div style="margin-top:10px;padding:12px 14px;border-radius:10px;background:color-mix(in srgb, var(--zk-accent) 10%, transparent);border:1px solid color-mix(in srgb, var(--zk-accent) 40%, transparent)">
+        <b style="font-weight:500">${this.t("usb_g_running")}</b>
+        <div style="margin-top:8px"><button class="btn primary" data-act="usb-launch" style="font-size:15px;padding:10px 18px">▶ ${this.t("usb_g_start")}</button></div>
+        <div class="muted" style="margin-top:8px">${this.t("usb_g_running_hint")}</div></div>
+      <div style="margin-top:14px"><b style="font-weight:500">${this.t("usb_g_install")}</b></div>
+      ${ol([`${dl} <span class="muted">${this.t("usb_g_i1b")}</span>`, this.t("usb_g_i2"), this.t("usb_g_i3"), this.t("usb_g_i4"), this.t("usb_g_i5")])}
+      <div class="muted" style="margin-top:8px">${this.t("usb_g_lna")}</div>`);
+    if (st === "old") return box(esc(this.t("usb_g_old_title", { v: m.agent.version, min: AGENT_MIN_VERSION })),
+      `<div style="margin-top:8px">${this.t("usb_g_old")}</div><div style="margin-top:8px">${dl.replace('class="btn"', 'class="btn primary"')}</div>`);
+    if (st === "unpaired") return box(this.t("usb_g_pair_title"),
+      ol([this.t("usb_g_p1"), this.t("usb_g_p2"), this.t("usb_g_p3", { o: esc(location.origin) }), this.t("usb_g_p4")])
+      + `<div style="margin-top:8px"><button class="btn primary" data-act="usb-pair">${this.t("usb_g_pair_btn")}</button></div>`);
+    if (st === "driver") return box(this.t("usb_g_driver_title"), ol([
+      `${this.t("usb_g_d1")} <a class="btn" href="${DRIVER_URL}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">${this.t("usb_g_d1btn")}</a>`,
+      this.t("usb_g_d2"), this.t("usb_g_d3"), this.t("usb_g_d4")]));
+    return box(this.t("usb_g_noreader_t"), `<div style="margin-top:8px">${this.t("usb_g_noreader")}</div>${buy}`);
+  }
+
+  async usbStart(m) {
+    let r;
+    try { r = await this.agent("/enroll", "POST"); } catch (e) { m.agent = { absent: true }; this.render(); return; }
+    if (r.status === 409) { this.toast(this.t("usb_busy"), true); return; }
+    m.step = "usb"; m.usb = r.body; m.usbLost = 0; m.usbMode = true;
+    clearInterval(this._usbTimer);
+    this._usbTimer = setInterval(() => this.usbPoll(m), 300);
+  }
+
+  usbStop() { clearInterval(this._usbTimer); this._usbTimer = null; }
+
+  async usbPoll(m) {
+    if (this._s.modal !== m || m.step !== "usb") { this.usbStop(); return; }
+    if (m.polling) return;
+    m.polling = true;
+    try {
+      const j = (await this.agent("/enroll")).body;
+      m.usbLost = 0; m.usb = j;
+      if (j.state === "done") { this.usbStop(); await this.usbImport(m, j); }
+      else if (!AGENT_RUNNING.includes(j.state)) { this.usbStop(); m.step = "usb_end"; }
+    } catch (e) {
+      if (++m.usbLost >= 10) { this.usbStop(); m.step = "usb_end"; m.usb = { state: "error", code: "lost" }; }
+    } finally { m.polling = false; }
+    if (this._s.modal === m) this.render();
+  }
+
+  async usbImport(m, j) {
+    m.step = "usb_saving"; this.render();
+    try {
+      await this.rcall("finger/import", { person: m.person, digit: m.digit, finger: m.physical, template: j.template });
+    } catch (e) {
+      m.step = "error"; m.error = e.message || e.code || String(e); return;
+    } finally {
+      j.template = null;                 // the template is not kept in the page
+      this.agent("/enroll/collected", "POST").catch(() => {});
+    }
+    m.step = "spread"; this._reloadRef();
+  }
+
+  renderUsb(m) {
+    const j = m.usb || {};
+    const dots = `<div class="row">${[1, 2, 3].map((i) => {
+      const done = j.state === "done" || i < j.step || (i === j.step && j.state === "lift_finger");
+      return `<span style="display:inline-block;width:22px;height:22px;border-radius:50%;background:${done ? "#067647" : "var(--zk-line)"}"></span>`;
+    }).join("")}</div>`;
+    if (m.step === "usb_saving") return `${dots}<div class="row"><span class="spin"></span>${this.t("usb_saving")}</div>`;
+    if (m.step === "usb_end") {
+      const msg = j.state === "cancelled" ? this.t("usb_cancelled") : this.t("usb_err_" + (j.code || "lost"));
+      return `<div class="row" style="color:#b42318">${esc(msg)}</div>`;
+    }
+    const text = j.state === "lift_finger" ? this.t("usb_lift") : j.state === "other_finger" ? this.t("usb_other")
+      : this.t(j.step > 1 ? "usb_again" : "usb_place", { n: j.step || 1 });
+    return `${dots}<div class="row"><span class="spin"></span><b style="font-weight:500">${esc(text)}</b></div>`;
   }
 
   async loadDoor() {
@@ -1101,6 +1363,8 @@ class ZkAccessPanel extends HTMLElement {
       const ev = el.tagName === "SELECT" || el.type === "checkbox" ? "change" : "click";
       el.addEventListener(ev, (e) => { if (ev === "click") e.preventDefault(); this.act(el.dataset.act, el).catch(() => {}); });
     });
+    root.querySelectorAll("input[name=reader], input[name=cat]").forEach((el) =>
+      el.addEventListener("change", () => this.pickEnroll(el.name, el.value)));
     const search = root.getElementById("search");
     if (search) search.addEventListener("input", () => { this._s.search = search.value; this.render(); });
     const pf = root.getElementById("person-filter");
@@ -1596,16 +1860,38 @@ class ZkAccessPanel extends HTMLElement {
       const head = `<div class="row"><h2>${this.t("add_fingerprint")}</h2><span class="muted" style="margin-left:auto">${esc(p?.name || "")} · <b>${esc(this.fingerName(m.physical))}</b></span></div>`;
       if (m.step === "choose") {
         const opts = this.plain() ? `<input type="hidden" name="cat" value="0">` : Object.keys(cats).map((d) =>
-          `<label class="chk" style="border:1px solid var(--zk-line);border-radius:10px;padding:6px 12px"><input type="radio" name="cat" value="${d}" ${d === "0" ? "checked" : ""}>${esc(cats[d].name)}</label>`).join("");
+          `<label class="chk" style="border:1px solid var(--zk-line);border-radius:10px;padding:6px 12px"><input type="radio" name="cat" value="${d}" ${d === String(m.cat ?? "0") ? "checked" : ""}>${esc(cats[d].name)}</label>`).join("");
         const usable = (r) => r.algorithm && r.online && r.state === "aligned" && !r.busy;
-        const first = this.readers().find(usable)?.entry_id;
         const readers = this.readers().map((r) => `<label class="chk" style="border:1px solid var(--zk-line);border-radius:10px;padding:6px 12px">
-          <input type="radio" name="reader" value="${esc(r.entry_id)}" ${r.entry_id === first ? "checked" : ""} ${usable(r) ? "" : "disabled"}>${esc(r.name)}
+          <input type="radio" name="reader" value="${esc(r.entry_id)}" ${r.entry_id === m.reader ? "checked" : ""} ${usable(r) ? "" : "disabled"}>${esc(r.name)}
           <span class="muted">${r.algorithm ? `V${r.algorithm}` : ""}${usable(r) ? "" : " · " + esc(this.t("reader_unavailable", { r: !r.algorithm ? this.t("no_fp") : !r.online ? this.t("offline") : r.busy || this.t("st_" + r.state) }))}</span></label>`).join("");
-        inner = `${head}<b style="font-weight:500">${this.t("reader_for_enroll")}</b><div class="row">${readers}</div>
+        const onUsb = m.reader === "usb";
+        const a = m.agent, ast = this.agentState(a), aOk = ast === "ready";
+        const starting = ast === "absent" && m.autoStart && Date.now() - m.autoStart < 20000;
+        const aText = !ast ? this.t("usb_checking") : starting ? this.t("usb_starting") : aOk ? this.t("usb_ready") : this.t({ absent: "usb_st_absent", old: "usb_st_old",
+          unpaired: "usb_st_unpaired", driver: "usb_st_driver", noreader: "usb_st_noreader" }[ast]);
+        const usb = `<label class="chk" style="border:1px solid var(--zk-line);border-radius:10px;padding:6px 12px">
+          <input type="radio" name="reader" value="usb" ${onUsb ? "checked" : ""}>${this.t("usb_reader")}
+          ${onUsb ? `<span class="muted" style="color:${aOk ? "#067647" : "inherit"}">${aText}</span>` : ""}</label>`;
+        const usbHelp = onUsb ? this.renderUsbGuide(m) : "";
+        inner = `${head}<b style="font-weight:500">${this.t("reader_for_enroll")}</b><div class="row">${readers}${usb}</div>${usbHelp}
           ${this.plain() ? opts : `<b style="font-weight:500">${this.t("category_of_finger")}</b><div class="row">${opts}</div>`}
           <div class="actions"><button class="btn" data-act="identify-start" data-i="${m.physical}" style="margin-right:auto">${this.t("identify_existing")}</button>
-          <button class="btn" data-act="close-modal">${this.t("cancel")}</button><button class="btn primary" data-act="enroll-start">${this.t("start")}</button></div>`;
+          <button class="btn" data-act="close-modal">${this.t("cancel")}</button><button class="btn primary" data-act="enroll-start" ${onUsb && !aOk ? "disabled" : ""}>${this.t("start")}</button></div>`;
+      } else if (["usb", "usb_saving", "usb_end"].includes(m.step)) {
+        const end = m.step === "usb_end";
+        inner = `${head}${this.renderUsb(m)}<div class="actions">${end ? `<button class="btn" data-act="usb-retry">${this.t("usb_retry")}</button>` : ""}
+          <button class="btn" data-act="enroll-cancel" ${m.step === "usb_saving" ? "disabled" : ""}>${this.t("cancel")}</button></div>`;
+      } else if (m.usbMode) {
+        // USB reader: the fingerprint is in Home Assistant, the readers are written from it.
+        const f = m.step === "error" ? null : this.findPerson(m.person)?.fingers.find((x) => x.finger === m.physical);
+        if (f && Object.values(f.status || {}).every((st) => ["ok", "missing_format", "none", "isolated", "new"].includes(st))) m.step = "done";
+        const list = f ? `<div class="list">${this.fingerReaders(f)}</div>` : "";
+        const status = m.step === "error" ? `<div class="row" style="color:#b42318">${this.t("usb_err_import", { e: esc(m.error || "") })}</div>`
+          : m.step === "spread" ? `<div class="row"><span class="spin"></span>${this.t("enroll_spread")}</div>${list}`
+          : `<div class="row" style="color:#067647;font-weight:500">✓ ${this.t("enroll_spread_done")}</div>${list}`;
+        inner = `${head}${status}<div class="actions">${m.step === "error" ? `<button class="btn" data-act="usb-retry">${this.t("usb_retry")}</button>` : ""}
+          <button class="btn ${m.step === "error" ? "" : "primary"}" data-act="enroll-cancel">${m.step === "error" ? this.t("cancel") : this.t("done")}</button></div>`;
       } else {
         const digits = String(m.user_id).split("").map((c) => `<span class="key big">${c}</span>`).join("");
         const cat = cats[String(m.digit)];
@@ -1613,7 +1899,9 @@ class ZkAccessPanel extends HTMLElement {
         const f = m.step === "spread" ? this.findPerson(m.person)?.fingers.find((x) => x.finger === m.physical) : null;
         const spreadDone = f && Object.values(f.status || {}).every((st) => ["ok", "missing_format", "none", "isolated", "new"].includes(st));
         if (spreadDone) m.step = "done";
-        const status = m.step === "wait" ? `<div class="row"><span class="spin"></span>${seen ? this.t("push_moving", { t: m.temp }) : this.t("waiting")}</div>`
+        const status = m.step === "wait" && m.preparing ? `<div class="row"><span class="spin"></span>${this.t("enroll_preparing", { u: m.user_id })}</div>`
+          : m.step === "error" && m.prepError ? `<div class="row" style="color:#b42318">${this.t("enroll_prep_error", { e: esc(m.error || "") })}</div>`
+          : m.step === "wait" ? `<div class="row"><span class="spin"></span>${seen ? this.t("push_moving", { t: m.temp }) : this.t("waiting")}</div>`
           : m.step === "spread" ? `<div class="row"><span class="spin"></span>${this.t("enroll_spread")}</div>${f ? `<div class="list">${this.fingerReaders(f)}</div>` : ""}`
           : m.step === "done" ? `<div class="row" style="color:#067647;font-weight:500">✓ ${this.t("enroll_spread_done")}</div>${f ? `<div class="list">${this.fingerReaders(f)}</div>` : ""}`
           : m.step === "error" ? `<div class="row" style="color:#b42318">${this.t("enroll_error", { e: esc(m.error || "") })}</div>`

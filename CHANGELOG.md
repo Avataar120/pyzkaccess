@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.1 (2026-12-16)
+
+- **USB fingerprint readers on a PC** (ZKTeco SLK20R, ZK9500, Live20R..., ZKFinger SDK 10):
+  fingerprints can be enrolled from the browser of the PC the reader is plugged into. New
+  Windows tray program `zkenroll-agent` (`agent/windows`, built by CI and attached to each
+  release): self-installing for the current user, `zkenroll://` link to start it, page
+  pairing confirmed in a dialog, listens on 127.0.0.1 only, quits after 10 min idle (optional
+  start with Windows). The enrollment dialog detects the agent and guides each step (download,
+  Windows prompts, ZKTeco driver, page pairing, browser local-network permission), shown only once the USB
+  reader is chosen (with the reader models to use); the reader chosen last is chosen again.
+- New admin websocket command `zkaccess_native/ref/finger/import`: records a ZKFinger 10
+  template (`SR22` from the SDK or `SS21` from the readers, checked) on a person's finger,
+  then writes it to every V10 reader.
+- Panel: the "keypad" enrollment screen showed a missing text (`keypad_note`).
+- Keypad enrollment on a PullSDK reader (MA500...) starts at once, as on PUSH terminals: a
+  UserID Home Assistant already wrote to the (aligned) reader needs no request to it (its
+  fingers are known from the reference); a new UserID is created in the background, still
+  journaled and checked, while the panel already shows the keypad steps ("Preparing the
+  reader…" until the UserID can be typed).
+
 ## 0.7.0 (2026-12-13)
 
 - **PUSH terminals** (A&C PUSH / "Security PUSH" protocol, F34 Lite and similar): the terminal

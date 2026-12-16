@@ -223,7 +223,7 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
         if enr:
             if enr.get("temp") is not None:
                 enrolled = self._push_enroll_step(enr)
-            else:
+            elif enr.get("state") != "preparing":
                 enrolled = self.manager.enroll_check(enr["user_id"], enr["baseline"])
         return records, raw, enrolled
 

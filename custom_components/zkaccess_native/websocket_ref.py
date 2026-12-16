@@ -6,6 +6,8 @@ reader (enrollment, door control, device settings...) stay in websocket.py.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 from typing import Any, Awaitable, Callable
 
 import voluptuous as vol
@@ -158,6 +160,39 @@ def ws_finger_delete(hass, connection, msg) -> None:
         msg["person"], msg["finger_id"], msg.get("algorithm")))
 
 
+#: ZKFinger 10 templates: 2 bytes, then this tag. SR22 comes from the ZKFinger SDK of the USB
+#: readers (SLK20R...), SS21 from the readers themselves; both are identified by the MA500 and
+#: the F34 Lite (V10).
+V10_TAGS = (b"SR22", b"SS21")
+TEMPLATE_SIZE = (200, 4096)
+
+
+def _v10_template(text: str) -> bytes:
+    try:
+        data = base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError) as ex:
+        raise HomeAssistantError("the fingerprint is not valid base64") from ex
+    if not TEMPLATE_SIZE[0] <= len(data) <= TEMPLATE_SIZE[1] or data[2:6] not in V10_TAGS:
+        raise HomeAssistantError("not a ZKFinger 10 fingerprint template")
+    return data
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{P}/finger/import", vol.Required("person"): int,
+                                  vol.Required("digit"): DIGIT, vol.Required("finger"): FINGER,
+                                  vol.Required("template"): vol.All(str, vol.Length(max=8192))})
+@websocket_api.require_admin
+@callback
+def ws_finger_import(hass, connection, msg) -> None:
+    """A finger enrolled outside the readers (USB reader of the PC, via zkenroll-agent): its
+    ZKFinger 10 template is recorded, then written to every V10 reader."""
+    def run(inst: Installation) -> dict[str, Any]:
+        data = _v10_template(msg["template"])
+        if inst.ref.finger_at(msg["person"], msg["finger"]) is not None:
+            raise HomeAssistantError("this finger is already enrolled: delete it first")
+        return {"finger_id": inst.ref.finger_add(msg["person"], msg["digit"], msg["finger"], 10, data)}
+    _change(hass, connection, msg, run)
+
+
 # ------------------------------------------------------------------ to assign
 @websocket_api.websocket_command({vol.Required("type"): f"{P}/quarantine/assign", vol.Required("item"): str,
                                   vol.Required("person"): int, vol.Required("digit"): DIGIT,
@@ -231,7 +266,7 @@ async def ws_settings_save(hass, connection, msg) -> None:
 
 
 HANDLERS = (ws_state, ws_subscribe, ws_person_save, ws_person_delete, ws_person_enable, ws_category_enable,
-            ws_credential_set, ws_finger_update, ws_finger_delete, ws_quarantine_assign, ws_quarantine_delete,
+            ws_credential_set, ws_finger_update, ws_finger_delete, ws_finger_import, ws_quarantine_assign, ws_quarantine_delete,
             ws_reader_align, ws_categories_save, ws_settings_save)
 
 

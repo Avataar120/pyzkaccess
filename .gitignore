@@ -14,3 +14,4 @@ htmlcov/
 *.backup.json
 backup_*.json
 .venvs/
+agent/windows/zkenroll-agent.exe

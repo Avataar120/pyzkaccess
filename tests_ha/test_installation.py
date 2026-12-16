@@ -126,6 +126,9 @@ async def test_enrollment_requested_from_ha_reaches_the_other_reader(hass, two_r
                         "person": 10, "digit": 0, "physical": 2})
     msg = await ws.receive_json()
     assert msg["success"], msg
+    # UserID 100 is already on the (aligned) MA500: nothing to prepare, its fingers are known
+    assert msg["result"]["state"] == "waiting"
+    assert a.runtime_data.enrollment["baseline"] == [6, 7]
     # the finger is placed on the MA500 keypad: a new template in a free slot
     emu.state.data["templatev10"].append(_tpl(100, 0, b"left-middle", 1))
     coord = a.runtime_data
@@ -141,6 +144,62 @@ async def test_enrollment_requested_from_ha_reaches_the_other_reader(hass, two_r
     assert sorted(r["FingerID"] for r in emu.state.data["templatev10"] if r["Pin"] == 100) == [2, 6, 7]
     assert sorted(r["fingerid"] for r in term.tables["templatev10"]) == ["2", "6", "7"]
     assert inst.ref.data["quarantine"] == []
+
+
+async def test_enrollment_of_a_new_userid_is_prepared_in_the_background(hass, two_readers, hass_ws_client):
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    coord = a.runtime_data
+    ws = await hass_ws_client(hass)
+    await _ws_caller(ws)("categories/save", categories={"0": {"type": "open", "name": "Open", "relay": True},
+                                                        "1": {"type": "custom", "name": "Garage", "relay": False}})
+    await hass.async_block_till_done()
+    await ws.send_json({"id": 201, "type": f"{DOMAIN}/subscribe", "entry_id": a.entry_id})
+    assert (await ws.receive_json())["success"]
+    await ws.send_json({"id": 202, "type": f"{DOMAIN}/enroll/start", "entry_id": a.entry_id,
+                        "person": 10, "digit": 1, "physical": 3})
+    msg = await ws.receive_json()
+    while msg.get("id") != 202:
+        msg = await ws.receive_json()
+    # answered at once: UserID 101 is not on the reader yet, it is created meanwhile
+    assert msg["success"], msg
+    assert msg["result"] == {"user_id": 101, "state": "preparing", "temp": None}
+    await hass.async_block_till_done()
+    assert coord.enrollment["state"] == "waiting" and coord.enrollment["baseline"] == []
+    assert any(u["Pin"] == 101 for u in emu.state.data["user"])
+    ready = None
+    for _ in range(20):
+        ev = await ws.receive_json()
+        if (ev.get("event") or {}).get("enroll"):
+            ready = ev["event"]["enroll"]
+            break
+    assert ready["state"] == "waiting" and ready["user_id"] == 101
+    emu.state.data["templatev10"].append(_tpl(101, 0, b"ring", 1))
+    coord._snapshot_at = None
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert coord.enrollment is None
+    assert "10" in inst.ref.finger_at(10, 3)["templates"]
+
+
+async def test_enrollment_preparation_failure_is_reported(hass, two_readers, hass_ws_client, monkeypatch):
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    coord = a.runtime_data
+
+    def broken(person, digit):
+        raise RuntimeError("reader busy")
+    monkeypatch.setattr(coord.manager, "enroll_start", broken)
+    ws = await hass_ws_client(hass)
+    await _ws_caller(ws)("categories/save", categories={"0": {"type": "open", "name": "Open", "relay": True},
+                                                        "1": {"type": "custom", "name": "Garage", "relay": False}})
+    await ws.send_json({"id": 201, "type": f"{DOMAIN}/enroll/start", "entry_id": a.entry_id,
+                        "person": 10, "digit": 1, "physical": 3})
+    assert (await ws.receive_json())["result"]["state"] == "preparing"
+    await hass.async_block_till_done()
+    assert coord.enrollment is None
 
 
 def _ws_caller(ws):
@@ -298,3 +357,42 @@ async def test_activity_on_the_readers_is_reported(hass, two_readers):
     assert not any(inst.reader_state(c)["activity"] for c in inst.readers.values())
     assert any(s.get(f34.entry_id) == "sync" for s in seen)                 # told while it ran
     assert {u["Name"] for u in emu.state.data["user"] if u["Pin"] == 100} == {"Cedric B"}
+
+
+async def test_finger_enrolled_on_a_usb_reader_reaches_every_reader(hass, two_readers, hass_ws_client):
+    """A ZKFinger 10 template from the USB reader of a PC (zkenroll-agent, ``SR22``) is
+    recorded on the person and written to every V10 reader; anything else is refused."""
+    import base64
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    call = _ws_caller(await hass_ws_client(hass))
+    await call("reader/align", entry_id=f34.entry_id)
+    usb = b"J\xd9SR22" + bytes(range(256)) * 3
+    b64 = base64.b64encode(usb).decode()
+    # refused: not base64, not a V10 template, too short, finger already enrolled (right index = 6)
+    for bad in ("not base64!", base64.b64encode(b"xx" + b"ABCD" + bytes(500)).decode(),
+                base64.b64encode(b"J\xd9SR22").decode()):
+        err = await call("finger/import", ok=False, person=10, digit=0, finger=2, template=bad)
+        assert "template" in err["message"] or "base64" in err["message"]
+    err = await call("finger/import", ok=False, person=10, digit=0, finger=6, template=b64)
+    assert "already enrolled" in err["message"]
+    # recorded (left middle = 2), then written to both readers
+    r = await call("finger/import", person=10, digit=0, finger=2, template=b64)
+    state = await call("state")
+    f = next(f for f in state["persons"][0]["fingers"] if f["id"] == r["finger_id"])
+    assert f["finger"] == 2
+    await inst.async_pass(a.entry_id)
+    await inst.async_pass(f34.entry_id)
+    assert usb in [bytes(t["Template"]) for t in emu.state.data["templatev10"] if t["Pin"] == 100]
+    assert b64 in [t.get("tmp") or t.get("template") for t in term.tables["templatev10"] if t["pin"] == "100"]
+    f = next(f for f in (await call("state"))["persons"][0]["fingers"] if f["id"] == r["finger_id"])
+    assert set(f["status"].values()) == {"ok"}
+
+
+async def test_finger_import_is_admin_only(hass, two_readers, hass_ws_client, hass_read_only_access_token):
+    ws = await hass_ws_client(hass, hass_read_only_access_token)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/ref/finger/import", "person": 10, "digit": 0, "finger": 2,
+                        "template": "SlnTUjIy"})
+    msg = await ws.receive_json()
+    assert not msg["success"] and msg["error"]["code"] == "unauthorized"

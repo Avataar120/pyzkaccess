@@ -86,6 +86,9 @@ async def test_enrollment_unassigned_and_fingers(hass: HomeAssistant, emulator, 
     await call("person/save", person=12, name="Bob")
     started = await call("enroll/start", person=12, digit=8, physical=6)
     assert started["user_id"] == 128
+    # UserID 128 is new: created in the background, typed on the keypad once ready
+    assert started["state"] == "preparing"
+    await hass.async_block_till_done()
     # The keypad enrollment, simulated directly on the device.
     with ZKAccess("127.0.0.1", emulator.port) as dev:
         dev.save_template(Template(user_id=128, finger_id=0, template=b"F" * 32))

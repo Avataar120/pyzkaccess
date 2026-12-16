@@ -1,6 +1,8 @@
 """WebSocket API used by the management panel (admins only)."""
 from __future__ import annotations
 
+import logging
+import time
 from typing import Any
 
 import voluptuous as vol
@@ -8,13 +10,15 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 
 from .const import (CONF_POLL_INTERVAL, DEFAULT_SECOND_WINDOW, DOMAIN, NUMBERING_CATEGORY, NUMBERING_PLAIN,
                     POLL_INTERVAL_MAX, POLL_INTERVAL_MIN, PUSH_ENROLL_PIN, SLOW_THRESHOLD_SECONDS)
 from .coordinator import ZKCoordinator, poll_interval, signal_changed, signal_event
 from .helpers import public_event
 from .panel import async_rename_panel
+
+_LOGGER = logging.getLogger(__name__)
 
 ENTRY = vol.Required("entry_id")
 
@@ -347,6 +351,8 @@ async def ws_enroll_start(hass, connection, msg) -> None:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="identify_running")
         if coord.push and coord.installation.ref is not None:
             return start_push_upload()
+        if coord.installation.ref is not None:
+            check_ref()
         # No sync pass may slip between the preparation (user created on the reader) and
         # the enrollment: it would take the new user for one created on the keypad.
         coord.enrollment_collecting = True
@@ -375,7 +381,46 @@ async def ws_enroll_start(hass, connection, msg) -> None:
         enr = coord.start_enrollment(user_id, [], msg.get("physical"), PUSH_ENROLL_PIN)
         return {"user_id": user_id, "state": enr["state"], "temp": enr["temp"]}
 
+    def check_ref() -> None:
+        ref = coord.installation.ref
+        if str(msg["person"]) not in ref.persons:
+            raise HomeAssistantError(f"unknown person {msg['person']}")
+        if ref.category(msg["digit"]) is None:
+            raise HomeAssistantError(f"category {msg['digit']} is not configured")
+
+    def start_ref():
+        # 0.7, PullSDK reader (MA500...): the instructions show at once. A UserID that Home
+        # Assistant already wrote to this (aligned) reader needs nothing: its fingers are
+        # known. Otherwise the UserID is created in the background (journaled: the MA500 may
+        # hand out a slot another user has), while the keypad menu is being opened.
+        user_id = coord.installation.ref.numbering.user_id(msg["person"], msg["digit"])
+        known = coord.installation.written_fingers(coord, user_id)
+        if known is not None:
+            enr = coord.start_enrollment(user_id, known, msg.get("physical"))
+            return {"user_id": user_id, "state": enr["state"], "temp": None}
+        enr = coord.start_enrollment(user_id, [], msg.get("physical"))
+        enr["state"] = "preparing"
+        coord.config_entry.async_create_task(hass, prepare(enr), "zkaccess_native enrollment preparation")
+        return {"user_id": user_id, "state": "preparing", "temp": None}
+
+    async def prepare(enr: dict[str, Any]) -> None:
+        try:
+            _uid, baseline = await coord.async_run(coord.manager.enroll_start, msg["person"], msg["digit"])
+        except Exception as ex:  # noqa: BLE001 - reported to the panel
+            _LOGGER.error("Enrollment: preparing UserID %s failed: %s", enr["user_id"], ex)
+            if coord.enrollment is enr:
+                enr.update(state="error", error=str(ex), stage="prepare")
+                coord.enrollment = None
+                async_dispatcher_send(hass, signal_changed(coord.config_entry.entry_id), {"enroll": dict(enr)})
+            return
+        if coord.enrollment is not enr:     # cancelled meanwhile
+            return
+        enr.update(baseline=baseline, state="waiting", started=time.monotonic())
+        async_dispatcher_send(hass, signal_changed(coord.config_entry.entry_id), {"enroll": dict(enr)})
+
     async def start():
+        if coord.installation.ref is not None and not coord.push:
+            return start_ref()
         if coord.push:
             # PUSH terminal (F34 Lite...): enrolled on its menu under a temporary UserID,
             # then moved to the person's UserID.

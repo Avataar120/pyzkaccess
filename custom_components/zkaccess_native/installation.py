@@ -460,6 +460,16 @@ class Installation:
         if coord.config_entry.entry_id in self.readers and not self.busy(coord):
             self.schedule(coord.config_entry.entry_id, PASS_DELAY)
 
+    def written_fingers(self, coord: "ZKCoordinator", user_id: int) -> Optional[list[int]]:
+        """The finger slots of ``user_id`` on an aligned reader, from what was last written
+        there (no request to the reader); None when the UserID is not known to be on it."""
+        st = coord.store.data.get("sync_state") or {}
+        applied = st.get("applied") or {}
+        if st.get("state") != engine.ALIGNED or st.get("applying") or str(user_id) not in applied.get("users", {}):
+            return None
+        prefix = f"{user_id}:"
+        return sorted(int(k[len(prefix):]) for k in applied.get("templates", {}) if k.startswith(prefix))
+
     # ---------------------------------------------------------------- status
     def reader_state(self, coord: "ZKCoordinator") -> dict[str, Any]:
         entry_id = coord.config_entry.entry_id

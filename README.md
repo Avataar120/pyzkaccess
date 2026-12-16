@@ -529,6 +529,27 @@ a second later (even while its menu is still open); Home Assistant attaches it t
 and finger chosen in the page, writes it to the other readers at once, then to the terminal
 under the person's UserID, and deletes UserID 1.
 
+On a **USB fingerprint reader plugged into your PC** (ZKTeco SLK20R, ZK9500, Live20R... any
+reader of the ZKFinger SDK 10; Windows Hello readers and other brands do not work), from the browser
+of that PC: choose *USB reader of this PC* in
+the enrollment dialog and place the finger 3 times. A small Windows program, **zkenroll-agent**,
+reads the reader for the page; the page sends the template to Home Assistant, which writes it to
+every ZKFinger 10 reader (tested: MA500 and F34 Lite identify it as is). The dialog guides the
+first use step by step:
+
+1. download `zkenroll-agent.exe` from the [releases](https://github.com/Avataar120/pyzkaccess/releases)
+   and open it (it is not signed: Windows SmartScreen asks for *More info > Run anyway*); it
+   installs itself for the current Windows user, no administrator rights;
+2. if the ZKTeco driver is missing, the agent opens ZKTeco's download page (*ZKFinger SDK for
+   Windows*; the SDK is ZKTeco's and is not distributed here);
+3. *Allow this page*: the agent asks you to confirm the address of your Home Assistant page;
+   only allowed pages can use the reader.
+
+Afterwards the agent starts when the page needs it (`zkenroll://` link), sits next to the clock
+and quits after 10 minutes of inactivity (or starts with Windows, from its menu). It listens on
+`127.0.0.1` only and never keeps a template. Details, security and build:
+[agent/windows/README.md](agent/windows/README.md).
+
 **Identifying a finger.** The device reports which UserID recognized a finger, not which
 of its fingerprints. *Identify a finger* (on a person, or from a free finger: *Already
 enrolled? Identify it on the reader*) uses the reader as a sensor: place a finger and the

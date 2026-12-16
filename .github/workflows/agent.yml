@@ -1,0 +1,34 @@
+name: zkenroll-agent
+
+# Builds the Windows agent (USB fingerprint reader) with the C# compiler shipped with Windows,
+# and attaches zkenroll-agent.exe to each published release.
+on:
+  push:
+    branches: [main]
+    paths: ["agent/windows/**", ".github/workflows/agent.yml"]
+  pull_request:
+    paths: ["agent/windows/**", ".github/workflows/agent.yml"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        shell: cmd
+        run: agent\windows\build.cmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zkenroll-agent
+          path: agent/windows/zkenroll-agent.exe
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" agent/windows/zkenroll-agent.exe --clobber
