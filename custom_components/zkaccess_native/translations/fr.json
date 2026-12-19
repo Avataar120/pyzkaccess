@@ -167,7 +167,8 @@
           "poll_interval": "Intervalle d'interrogation du journal temps réel (s, 0,3 à 3)",
           "open_seconds": "Durée d'ouverture de la porte (s)",
           "sync_clock": "Mettre l'appareil à l'heure à la connexion",
-          "rtlog_format": "Format du journal temps réel"
+          "rtlog_format": "Format du journal temps réel",
+          "aux_seconds": "Durée d'impulsion des sorties auxiliaires (s)"
         },
         "data_description": {
           "rtlog_format": "Auto : détecté sur les premières réponses puis mémorisé (détecté : {detected}). Forcer 16 octets (MA500 et la plupart des lecteurs) ou 36 octets (centrales C3 au firmware récent) seulement si les événements ne sont pas décodés."
@@ -231,11 +232,17 @@
       },
       "restart": {
         "name": "Redémarrer"
+      },
+      "aux_pulse": {
+        "name": "Impulsion sortie aux {output}"
       }
     },
     "switch": {
       "person_access": {
         "name": "Accès"
+      },
+      "aux_output": {
+        "name": "Sortie aux {output}"
       }
     }
   },
@@ -331,6 +338,24 @@
         "seconds": {
           "name": "Secondes",
           "description": "Durée (1-254)."
+        }
+      }
+    },
+    "set_aux_output": {
+      "name": "Piloter une sortie auxiliaire",
+      "description": "Coupe, allume, ou allume quelques secondes une sortie auxiliaire (AUX OUT) : porte de garage, portail, éclairage…",
+      "fields": {
+        "device_id": {
+          "name": "Appareil",
+          "description": "L'appareil ZKAccess."
+        },
+        "output": {
+          "name": "Sortie",
+          "description": "Numéro de la sortie auxiliaire (1 à 4 sur un C3-400)."
+        },
+        "seconds": {
+          "name": "Secondes",
+          "description": "0 = coupée, 1-254 = impulsion de ce nombre de secondes, 255 = allumée jusqu'à la coupure."
         }
       }
     },
@@ -487,6 +512,12 @@
     },
     "push_port": {
       "message": "Impossible d'ouvrir le serveur PUSH sur le port {port} : {error}"
+    },
+    "unknown_aux": {
+      "message": "La sortie auxiliaire {output} n'existe pas : cet appareil a {outputs} sortie(s) auxiliaire(s)."
+    },
+    "aux_seconds": {
+      "message": "La durée doit être comprise entre 0 et 255 secondes."
     }
   },
   "issues": {

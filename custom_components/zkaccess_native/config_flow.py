@@ -21,7 +21,7 @@ from homeassistant.helpers.event import async_call_later
 from pyzkaccess_native import DeviceError, DiscoveredDevice, ZKAccess, ZKError, discover, scan
 from pyzkaccess_native import web as zkweb
 
-from .const import (CONF_OPEN_SECONDS, CONF_POLL_INTERVAL, CONF_PROTOCOL, CONF_PUSH_PORT,
+from .const import (CONF_AUX_SECONDS, DEFAULT_AUX_SECONDS, CONF_OPEN_SECONDS, CONF_POLL_INTERVAL, CONF_PROTOCOL, CONF_PUSH_PORT,
                     CONF_RTLOG_FORMAT, CONF_SERIAL, CONF_SYNC_CLOCK, CONF_WEB_PASSWORD, CONF_WEB_USER,
                     DEFAULT_OPEN_SECONDS, DEFAULT_POLL_INTERVAL, DEFAULT_PORT, DEFAULT_PUSH_PORT,
                     DEFAULT_RTLOG_FORMAT, DEFAULT_SYNC_CLOCK, DOMAIN, POLL_INTERVAL_MAX, POLL_INTERVAL_MIN,
@@ -815,6 +815,8 @@ class ZKAccessOptionsFlow(OptionsFlow):
             vol.Required(CONF_POLL_INTERVAL, default=opts.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)):
                 vol.All(vol.Coerce(float), vol.Range(min=POLL_INTERVAL_MIN, max=POLL_INTERVAL_MAX)),
             vol.Required(CONF_OPEN_SECONDS, default=opts.get(CONF_OPEN_SECONDS, DEFAULT_OPEN_SECONDS)):
+                vol.All(int, vol.Range(min=1, max=254)),
+            vol.Required(CONF_AUX_SECONDS, default=opts.get(CONF_AUX_SECONDS, DEFAULT_AUX_SECONDS)):
                 vol.All(int, vol.Range(min=1, max=254)),
             vol.Required(CONF_SYNC_CLOCK, default=opts.get(CONF_SYNC_CLOCK, DEFAULT_SYNC_CLOCK)): bool,
             vol.Required(CONF_RTLOG_FORMAT, default=opts.get(CONF_RTLOG_FORMAT, DEFAULT_RTLOG_FORMAT)):

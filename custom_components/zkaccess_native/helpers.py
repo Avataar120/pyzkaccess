@@ -25,6 +25,10 @@ def signal_event(entry_id: str) -> str:
     return f"{DOMAIN}_{entry_id}_event"
 
 
+def signal_aux(entry_id: str) -> str:
+    return f"{DOMAIN}_{entry_id}_aux"
+
+
 def signal_changed(entry_id: str) -> str:
     return f"{DOMAIN}_{entry_id}_changed"
 

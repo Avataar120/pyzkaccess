@@ -33,6 +33,7 @@ from .const import (CONF_POLL_INTERVAL, CONF_PROTOCOL, CONF_RTLOG_FORMAT, CONF_S
 # signal_* and poll_interval are re-exported: other modules import them from here.
 from .helpers import (UNKNOWN_CREDENTIAL, ZKData, access_method, poll_interval,  # noqa: F401
                       public_event, signal_changed, signal_event)
+from .aux_outputs import AuxMixin
 from .identify import IdentifyMixin
 from .maintenance import MaintenanceMixin
 from .journal import JournalError
@@ -43,7 +44,7 @@ from .store import AccessStore
 _LOGGER = logging.getLogger(__name__)
 T = TypeVar("T")
 
-class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoordinator[ZKData]):
+class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, AuxMixin, DataUpdateCoordinator[ZKData]):
     config_entry: ConfigEntry
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, store: AccessStore,
@@ -125,6 +126,9 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
         #: serialises the sync operations started from this reader so two quick changes
         #: apply in order (the latest reads the freshest state and wins). See sync.py.
         self._sync_lock = asyncio.Lock()
+        #: auxiliary outputs: last known state, and the timers that end a pulse (aux_outputs.py)
+        self.aux_state: dict[int, bool] = {}
+        self._aux_off: dict[int, Callable[[], None]] = {}
 
     # ------------------------------------------------------------ executor side
     def _ensure_connected(self, force: bool = False) -> None:
@@ -641,6 +645,7 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
             # Any user (and the recorder) can read the bus: no card number there.
             self.hass.bus.async_fire(EVENT_ACCESS, public_event(ev))
             self.store.add_history(ev)
+            self._aux_from_event(ev)
             async_dispatcher_send(self.hass, signal_event(self.config_entry.entry_id), ev)
         if events:
             self.store.save(delay=10)
@@ -810,6 +815,7 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, DataUpdateCoord
             if unsub:
                 unsub()
         self._unsub_nightly = self._unsub_backup = self._unsub_tags = self._unsub_hourly = None
+        self._aux_cancel_timers()
         self.identify = None
         if self.store.data.get("identify_pending"):
             try:

@@ -26,6 +26,9 @@
       },
       "sync_clock": {
         "default": "mdi:clock-check-outline"
+      },
+      "aux_pulse": {
+        "default": "mdi:electric-switch"
       }
     },
     "event": {
@@ -58,6 +61,12 @@
         "default": "mdi:account-key",
         "state": {
           "off": "mdi:account-cancel"
+        }
+      },
+      "aux_output": {
+        "default": "mdi:electric-switch-closed",
+        "state": {
+          "off": "mdi:electric-switch"
         }
       }
     }
@@ -95,6 +104,9 @@
     },
     "restart": {
       "service": "mdi:restart"
+    },
+    "set_aux_output": {
+      "service": "mdi:electric-switch"
     }
   }
 }

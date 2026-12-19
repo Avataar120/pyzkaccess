@@ -630,6 +630,8 @@ person: 12               # optional: one person only
 | `sensor.<device>_last_person` | name of the last person let in or who triggered an action |
 | `sensor.<device>_people`, `_fingerprints`, `_cards` | counters |
 | `button.<device>_open_door_N` | pulse the lock relay |
+| `button.<device>_pulse_aux_output_N` | one per auxiliary output (AUX OUT 1-4 on a C3-400): energize it for the pulse duration set in the options (garage door, gate...) |
+| `switch.<device>_aux_output_N` | one per auxiliary output: hold it on / switch it off. The device does not report the output state: the switch shows the last command (back to off at the end of a pulse), corrected by the device's own *aux output opened / closed* events (12 / 13) when it sends them |
 | `button.<device>_sync_clock` | set the device clock |
 | `button.<device>_restart` | reboot the device (about 25 s without access; data and lock untouched) |
 | `sensor.<device>_response_time` | median response time of the device, measured every hour |
@@ -660,7 +662,8 @@ assign an unknown card that was just presented.
 Actions:
 
 - `zkaccess_native.set_access` (person, optional category, enabled): enable or disable a
-  person, or one of their categories; `rename_person`; `open_door`; `sync_clock`; `backup`.
+  person, or one of their categories; `rename_person`; `open_door`;
+  `set_aux_output` (output, seconds: `0` off, `1`-`254` pulse, `255` on); `sync_clock`; `backup`.
 - Advanced, on raw UserIDs outside the person / category model: `set_user`, `delete_user`,
   `grant`, `revoke`, `list_users` (returns the users). Prefer the panel or `set_access`.
   These five actions are **reserved to administrators** (they create users on the door
@@ -669,7 +672,8 @@ Actions:
 The door sensor and its alarm are disabled by default when the device reports no door
 contact wired; enable them in the entity settings if you wire one later.
 
-Options: polling interval (default 1 s, 0.3 to 3 s), door open duration, clock sync on connection.
+Options: polling interval (default 1 s, 0.3 to 3 s), door open duration, auxiliary output
+pulse duration (default 1 s), clock sync on connection.
 
 **Maintenance** (panel *Settings*, both on by default): reboot the reader every night at 04:00,
 after the clock sync and the backup; and reboot it when its response time, measured every hour,

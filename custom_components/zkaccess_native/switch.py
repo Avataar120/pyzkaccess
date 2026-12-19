@@ -1,4 +1,4 @@
-"""One switch per person: access enabled / disabled (the panel's "Access enabled" toggle).
+"""One switch per auxiliary output (on / off), and one switch per person: access enabled / disabled (the panel's "Access enabled" toggle).
 
 Off removes all the person's rights (remembered) and Home Assistant treats their
 credentials as denied; on puts the rights back. Usable in automations (schedules),
@@ -17,7 +17,9 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import ZKConfigEntry
+from .aux_outputs import AUX_HOLD
 from .coordinator import ZKCoordinator, signal_changed
+from .helpers import signal_aux
 from .entity import ZKEntity
 from .installation import SIGNAL_INSTALLATION, installation
 
@@ -28,6 +30,7 @@ PARALLEL_UPDATES = 1
 async def async_setup_entry(hass: HomeAssistant, entry: ZKConfigEntry,
                             add: AddEntitiesCallback) -> None:
     coord = entry.runtime_data
+    add([ZKAuxOutput(coord, n) for n in range(1, coord.aux_count + 1)])
     known: set[int] = set()
 
     @callback
@@ -112,3 +115,37 @@ class ZKPersonAccess(ZKEntity, SwitchEntity):
         self.async_on_remove(async_dispatcher_connect(
             self.hass, signal_changed(self.coordinator.config_entry.entry_id), changed))
         self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_INSTALLATION, changed))
+
+
+class ZKAuxOutput(ZKEntity, SwitchEntity):
+    """An auxiliary output held on or off. The device does not report the output state:
+    the state is the last command (from Home Assistant or a pulse button, which turns it
+    back off at the end of the pulse), corrected by the device's events 12 / 13."""
+
+    _attr_translation_key = "aux_output"
+    _attr_assumed_state = True
+
+    def __init__(self, coordinator: ZKCoordinator, output: int) -> None:
+        super().__init__(coordinator, f"aux_output_{output}")
+        self.output = output
+        self._attr_translation_placeholders = {"output": str(output)}
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.aux_state.get(self.output, False)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.coordinator.async_set_aux(self.output, AUX_HOLD)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.coordinator.async_set_aux(self.output, 0)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+
+        @callback
+        def changed(output: int) -> None:
+            if output == self.output:
+                self.async_write_ha_state()
+        self.async_on_remove(async_dispatcher_connect(
+            self.hass, signal_aux(self.coordinator.config_entry.entry_id), changed))

@@ -5,6 +5,8 @@ DOMAIN = "zkaccess_native"
 
 CONF_POLL_INTERVAL = "poll_interval"
 CONF_OPEN_SECONDS = "open_seconds"
+#: Pulse length of the auxiliary output buttons (seconds).
+CONF_AUX_SECONDS = "aux_seconds"
 CONF_SYNC_CLOCK = "sync_clock"
 #: Real-time log record format: "auto" (detected, then remembered), "16" or "36" bytes.
 CONF_RTLOG_FORMAT = "rtlog_format"
@@ -35,6 +37,7 @@ DEFAULT_POLL_INTERVAL = 1.0  # seconds between two real-time log polls
 POLL_INTERVAL_MIN = 0.3
 POLL_INTERVAL_MAX = 3.0
 DEFAULT_OPEN_SECONDS = 5
+DEFAULT_AUX_SECONDS = 1
 DEFAULT_SYNC_CLOCK = True
 DEFAULT_RTLOG_FORMAT = "auto"
 

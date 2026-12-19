@@ -167,7 +167,8 @@
           "poll_interval": "Real-time log polling interval (s, 0.3 to 3)",
           "open_seconds": "Door open duration (s)",
           "sync_clock": "Set the device clock on connection",
-          "rtlog_format": "Real-time log format"
+          "rtlog_format": "Real-time log format",
+          "aux_seconds": "Auxiliary output pulse duration (s)"
         },
         "data_description": {
           "rtlog_format": "Auto: detected on the first answers, then remembered (detected: {detected}). Force 16 bytes (MA500 and most readers) or 36 bytes (C3 panels with a recent firmware) only if events are not decoded."
@@ -231,11 +232,17 @@
       },
       "restart": {
         "name": "Reboot"
+      },
+      "aux_pulse": {
+        "name": "Pulse aux output {output}"
       }
     },
     "switch": {
       "person_access": {
         "name": "Access"
+      },
+      "aux_output": {
+        "name": "Aux output {output}"
       }
     }
   },
@@ -331,6 +338,24 @@
         "seconds": {
           "name": "Seconds",
           "description": "Duration (1-254)."
+        }
+      }
+    },
+    "set_aux_output": {
+      "name": "Drive an auxiliary output",
+      "description": "Switches an auxiliary output (AUX OUT) off, on, or on for a few seconds (garage door, gate, light...).",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The ZKAccess device."
+        },
+        "output": {
+          "name": "Output",
+          "description": "Auxiliary output number (1-4 on a C3-400)."
+        },
+        "seconds": {
+          "name": "Seconds",
+          "description": "0 = off, 1-254 = pulse of that many seconds, 255 = on until switched off."
         }
       }
     },
@@ -487,6 +512,12 @@
     },
     "push_port": {
       "message": "Cannot open the PUSH server on port {port}: {error}"
+    },
+    "unknown_aux": {
+      "message": "Auxiliary output {output} does not exist: this device has {outputs} auxiliary output(s)."
+    },
+    "aux_seconds": {
+      "message": "Seconds must be between 0 and 255."
     }
   },
   "issues": {

@@ -47,6 +47,8 @@ SCHEMAS = {
     "revoke": vol.Schema({**_BASE, vol.Required("user_id"): USER_ID}),
     "open_door": vol.Schema({**_BASE, vol.Optional("door", default=1): cv.positive_int,
                              vol.Optional("seconds", default=5): vol.All(int, vol.Range(1, 254))}),
+    "set_aux_output": vol.Schema({**_BASE, vol.Optional("output", default=1): cv.positive_int,
+                                  vol.Optional("seconds", default=1): vol.All(vol.Coerce(int), vol.Range(0, 255))}),
     "sync_clock": vol.Schema(_BASE),
     "restart": vol.Schema(_BASE),
     "backup": vol.Schema(_BASE),
@@ -134,6 +136,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             await coord.async_run(dev.revoke, d["user_id"])
         elif service == "open_door":
             await coord.async_run(dev.open_door, coord.check_door(d["door"]), d["seconds"], refresh=False)
+        elif service == "set_aux_output":
+            await coord.async_set_aux(d["output"], d["seconds"])
         elif service == "restart":
             await coord.async_restart_device("service")
         elif service == "sync_clock":

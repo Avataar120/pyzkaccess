@@ -27,6 +27,11 @@ open_door:
     device_id: *device
     door: {default: 1, selector: {number: {min: 1, max: 4}}}
     seconds: {default: 5, selector: {number: {min: 1, max: 254, unit_of_measurement: s}}}
+set_aux_output:
+  fields:
+    device_id: *device
+    output: {default: 1, selector: {number: {min: 1, max: 4}}}
+    seconds: {default: 1, selector: {number: {min: 0, max: 255, unit_of_measurement: s}}}
 sync_clock:
   fields: {device_id: *device}
 list_users:
