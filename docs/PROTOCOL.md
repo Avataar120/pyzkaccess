@@ -282,6 +282,12 @@ Five bytes: `operation p1 p2 p3 p4`; the answer is an empty `C8`:
 | `3` reboot | | | |
 | `4` normal-open state for today | door | `1` enable, `0` disable | |
 
+**[verified 19/12, MA500 (`AuxOutCount=1`)]** `01 01 02 01 00` (aux output 1, 1 s pulse): empty `C8`, then
+RTLog event **12** (open aux output), door field = **output number** (1), verify mode 200
+(remote), UserID 0. No event 13 (close aux output) follows when the pulse ends: the end of a
+pulse must be timed by the host. The device does not report aux output states in the status
+record (code 255).
+
 Verified on the reference device:
 
 | Request | `05` data | Real-time log |
