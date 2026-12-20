@@ -1,13 +1,15 @@
 # Changelog
 
-## 0.7.2b1 (2026-12-19, test build)
+## 0.7.2 (2026-12-20)
 
 - **Auxiliary outputs** (issue #2; AUX OUT 1-4 on a C3-400, one on the MA500): one
   "Pulse aux output N" button and one "Aux output N" switch per output the device reports
   (`AuxOutCount`), and a `set_aux_output` action (`0` off, `1`-`254` pulse, `255` on until
   switched off). New option: pulse duration of the buttons (default 1 s). The device does not
   report the output state: the switch follows the last command, ends a pulse on time, and
-  follows the device's own events 12 / 13 (aux output opened / closed).
+  follows the device's own events 12 / 13 (aux output opened / closed). Verified on a
+  C3-400 (4 outputs, by the reporter, with 0.7.2b1) and on the MA500 (1 output: event 12
+  echoed with the output number, no event 13 at the end of a pulse).
 
 ## 0.7.1 (2026-12-16)
 

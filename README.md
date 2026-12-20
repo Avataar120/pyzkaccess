@@ -83,7 +83,7 @@ real-time log). Panels and readers managed by ZKAccess should work.
 | Device | Status |
 |---|---|
 | **MA500** (fingerprint + RFID reader), firmware 6.64 | ✅ **tested, used daily** — fingerprints, cards, codes, phones, reboot |
-| **C3-100 / C3-200 / C3-400** (1/2/4-door access panels) | ✅ **works** — confirmed by a user on a C3-400, multi-door ([#1](https://github.com/Avataar120/pyzkaccess/issues/1)) |
+| **C3-100 / C3-200 / C3-400** (1/2/4-door access panels) | ✅ **works** — confirmed by a user on a C3-400, multi-door ([#1](https://github.com/Avataar120/pyzkaccess/issues/1)) and the 4 auxiliary outputs ([#2](https://github.com/Avataar120/pyzkaccess/issues/2)) |
 | **inBio 160 / 260 / 460** (fingerprint access panels) | 🟡 expected to work; reports welcome |
 | Other ZKAccess-managed readers and panels | 🟡 very likely — try `zkaccess info` and tell us |
 
