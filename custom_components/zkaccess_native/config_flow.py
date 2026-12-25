@@ -9,7 +9,7 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.components import network
-from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigEntry, ConfigEntryState, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
@@ -17,6 +17,7 @@ from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 from homeassistant.helpers.selector import (SelectOptionDict, SelectSelector, SelectSelectorConfig,
                                             SelectSelectorMode, TextSelector, TextSelectorConfig,
                                             TextSelectorType)
+from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.event import async_call_later
 from pyzkaccess_native import DeviceError, DiscoveredDevice, ZKAccess, ZKError, discover, scan
 from pyzkaccess_native import web as zkweb
@@ -284,7 +285,7 @@ class ZKAccessConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_abort(reason="cannot_connect")
             info = None                                  # password protected: identified later
         except (ZKError, OSError):
-            return await self._async_dhcp_push(host)
+            return await self._async_dhcp_push(host, discovery_info.macaddress)
         if info and info.serial_number:
             await self.async_set_unique_id(info.serial_number)
             self._abort_if_unique_id_configured(updates={CONF_HOST: host})
@@ -293,17 +294,43 @@ class ZKAccessConfigFlow(ConfigFlow, domain=DOMAIN):
         self.context["title_placeholders"] = {"name": name}
         return await self.async_step_dhcp_confirm()
 
-    async def _async_dhcp_push(self, host: str) -> ConfigFlowResult:
+    def _push_entry_at(self, host: str) -> ConfigEntry | None:
+        """The PUSH entry of the terminal at ``host``: same address, or a terminal of an
+        entry that called Home Assistant from that address (it moved)."""
+        servers = push_servers(self.hass)
+        for entry in self._async_current_entries(include_ignore=False):
+            if entry.data.get(CONF_PROTOCOL) != PROTOCOL_PUSH:
+                continue
+            if entry.data.get(CONF_HOST) == host:
+                return entry
+            server = servers.get(entry.data.get(CONF_PUSH_PORT, DEFAULT_PUSH_PORT))
+            seen = server.seen.get(entry.data.get(CONF_SERIAL, "")) if server else None
+            if seen is not None and seen.ip == host:
+                return entry
+        return None
+
+    async def _async_dhcp_push(self, host: str, mac: str) -> ConfigFlowResult:
         """No PullSDK answer: maybe a PUSH terminal (web page). One already set up keeps
-        working by itself (it calls Home Assistant): only its address is noted."""
-        for entry in self._async_current_entries():
-            if entry.data.get(CONF_PROTOCOL) == PROTOCOL_PUSH and entry.data.get(CONF_HOST) == host:
-                return self.async_abort(reason="already_configured")
+        working by itself (it calls Home Assistant): only its address is noted. The
+        terminal is known by its serial number or its MAC address, never by its address,
+        which DHCP may change."""
+        entry = self._push_entry_at(host)
+        if entry is not None:
+            if entry.data.get(CONF_HOST) != host:
+                if entry.state is ConfigEntryState.LOADED:
+                    entry.runtime_data.set_push_host(host)          # no reload needed
+                else:
+                    self.hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HOST: host})
+            return self.async_abort(reason="already_configured")
+        if mac:
+            await self.async_set_unique_id(f"push-web-{format_mac(mac)}")
+            self._abort_if_unique_id_configured()
         term = await self.hass.async_add_executor_job(zkweb.probe_web, host)
         if term is None:
             return self.async_abort(reason="cannot_connect")
-        await self.async_set_unique_id(f"push-web-{host}")
-        self._abort_if_unique_id_configured()
+        if not mac:
+            await self.async_set_unique_id(f"push-web-{host}")
+            self._abort_if_unique_id_configured()
         self._host = host
         self.context["title_placeholders"] = {"name": f"ZKTeco terminal {host}"}
         self._push["dhcp"] = True

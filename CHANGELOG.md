@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.3 (unreleased)
+
+- PUSH terminals are no longer identified by their IP address:
+  - when a terminal calls from a new address (DHCP lease, VLAN move…), its entry follows it at once, without a reload;
+  - DHCP discovery recognises a terminal already set up by the serial number it calls with;
+  - a new terminal is identified by its MAC address, so one offered or ignored stays the same when its address changes.
+- Fingerprint settings: the 1:N threshold text had the direction reversed. The value is the minimum match score a finger must reach, so 25 is the most lenient and 50 the strictest.
+
 ## 0.7.2 (2026-12-20)
 
 - **Auxiliary outputs** (issue #2; AUX OUT 1-4 on a C3-400, one on the MA500): one

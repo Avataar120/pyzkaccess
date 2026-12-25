@@ -93,7 +93,7 @@
           "confirm_erase": "J'ai compris que le terminal sera effacé"
         },
         "data_description": {
-          "threshold": "25 (strict) à 50 (tolérant). 35 en usine ; montez-le si des doigts connus sont refusés, baissez-le si des doigts inconnus passent.",
+          "threshold": "25 (le plus tolérant) à 50 (le plus strict) : score minimal qu'un doigt doit atteindre. 35 en usine ; baissez-le si des doigts connus sont refusés, montez-le si des doigts inconnus passent.",
           "door_sensor": "Ce qui est câblé sur l'entrée contact de porte du terminal.",
           "server_address": "Adresse que le terminal appelle. Détectée : l'adresse de Home Assistant sur le réseau du terminal.",
           "confirm_erase": "Nécessaire seulement si l'algorithme change."

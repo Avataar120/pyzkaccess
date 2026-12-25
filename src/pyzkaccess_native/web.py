@@ -104,8 +104,8 @@ class WebNetwork:
 class FingerSettings:
     """Fingerprint settings (``pc_fingerset.html``)."""
 
-    threshold_1to1: int      # VThreshold, 10-35
-    threshold_1ton: int      # MThreshold, 25-50
+    threshold_1to1: int      # VThreshold, 10-35: minimum match score, higher = stricter
+    threshold_1ton: int      # MThreshold, 25-50: minimum match score, higher = stricter
     sensitivity: int         # FingerSensitivity, 0 low / 1 medium / 2 high
     retries: int             # FPRetry, 1-9
     algorithm: int           # ZKFPVersion, 10 / 13 (changing it wipes the terminal)

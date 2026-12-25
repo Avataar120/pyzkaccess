@@ -93,7 +93,7 @@
           "confirm_erase": "I understand the terminal will be erased"
         },
         "data_description": {
-          "threshold": "25 (strict) to 50 (lenient). 35 is the factory value; raise it if known fingers are refused, lower it if strangers' fingers are accepted.",
+          "threshold": "25 (most lenient) to 50 (strictest): the minimum match score a finger must reach. 35 is the factory value; lower it if known fingers are refused, raise it if strangers' fingers are accepted.",
           "door_sensor": "What is wired to the door contact input of the terminal.",
           "server_address": "Address the terminal calls. Detected: Home Assistant's address on the terminal's network.",
           "confirm_erase": "Needed only when the algorithm changes."

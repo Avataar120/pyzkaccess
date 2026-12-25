@@ -96,6 +96,72 @@ async def test_push_entry_people_events_and_door(hass: HomeAssistant, terminal, 
     await hass.async_block_till_done()
 
 
+async def test_push_entry_follows_the_terminal_address(hass: HomeAssistant, terminal, push_port):
+    """DHCP gave the terminal a new address: the entry follows it, without a reload."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=SERIAL, title="Garage",
+                            data={CONF_PROTOCOL: PROTOCOL_PUSH, CONF_SERIAL: SERIAL, CONF_HOST: "10.0.0.5",
+                                  CONF_PUSH_PORT: push_port})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert entry.data[CONF_HOST] == "127.0.0.1"
+    assert entry.runtime_data is coord                                   # not reloaded
+    assert entry.state is config_entries.ConfigEntryState.LOADED
+
+
+async def test_push_dhcp_knows_a_moved_terminal_by_its_serial(hass: HomeAssistant, terminal, push_port,
+                                                               monkeypatch):
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+    from custom_components.zkaccess_native import config_flow
+
+    def no_pullsdk(*_):
+        raise OSError("refused")
+    monkeypatch.setattr(config_flow, "_probe", no_pullsdk)
+    monkeypatch.setattr(zkweb, "probe_web", lambda host: pytest.fail("known terminal probed"))
+    entry = await _setup(hass, push_port)
+    coord = entry.runtime_data
+    # the address stored is stale (the coordinator has not polled since)
+    entry.runtime_data.entry_data[CONF_HOST] = "10.0.0.5"
+    hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HOST: "10.0.0.5"})
+    await hass.async_block_till_done()
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_DHCP},
+        data=DhcpServiceInfo(ip="127.0.0.1", hostname="f34", macaddress="001761aabbcc"))
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == "127.0.0.1"
+    await hass.async_block_till_done()
+    assert entry.runtime_data is coord and entry.state is config_entries.ConfigEntryState.LOADED
+
+
+async def test_push_dhcp_new_terminal_known_by_its_mac(hass: HomeAssistant, monkeypatch):
+    """An ignored or offered terminal stays the same when DHCP changes its address."""
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+    from custom_components.zkaccess_native import config_flow
+
+    def no_pullsdk(*_):
+        raise OSError("refused")
+    monkeypatch.setattr(config_flow, "_probe", no_pullsdk)
+    monkeypatch.setattr(zkweb, "probe_web", lambda host: zkweb.WebTerminal(host, "F34"))
+    first = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_DHCP},
+        data=DhcpServiceInfo(ip="10.0.0.5", hostname="f34", macaddress="001761aabbcc"))
+    assert first["type"] is FlowResultType.FORM and first["step_id"] == "dhcp_confirm"
+    again = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_DHCP},
+        data=DhcpServiceInfo(ip="10.0.0.6", hostname="f34", macaddress="001761aabbcc"))
+    assert again["type"] is FlowResultType.ABORT and again["reason"] == "already_in_progress"
+    hass.config_entries.flow.async_abort(first["flow_id"])
+    MockConfigEntry(domain=DOMAIN, source=config_entries.SOURCE_IGNORE,
+                    unique_id="push-web-00:17:61:aa:bb:cc").add_to_hass(hass)
+    ignored = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_DHCP},
+        data=DhcpServiceInfo(ip="10.0.0.7", hostname="f34", macaddress="001761aabbcc"))
+    assert ignored["type"] is FlowResultType.ABORT and ignored["reason"] == "already_configured"
+
+
 async def test_push_keypad_enrolment_refreshes_at_once(hass: HomeAssistant, terminal, push_port):
     entry = await _setup(hass, push_port)
     coord = entry.runtime_data

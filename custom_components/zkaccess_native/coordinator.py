@@ -266,6 +266,24 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, AuxMixin, DataU
             return None
 
     # --------------------------------------------------------------- loop side
+    @callback
+    def _note_push_address(self) -> None:
+        """A PUSH terminal calls from its own address: when it changes (DHCP), the entry
+        follows, without a reload (its web page and repairs use this address)."""
+        ip = self.client.channel.ip
+        if ip and ip != self.config_entry.data.get(CONF_HOST):
+            self.set_push_host(ip)
+
+    @callback
+    def set_push_host(self, ip: str) -> None:
+        """Note the new address of the PUSH terminal in the entry, without a reload."""
+        entry = self.config_entry
+        _LOGGER.info("%s is now at %s (was %s)", entry.title, ip, entry.data.get(CONF_HOST))
+        data = {**entry.data, CONF_HOST: ip}
+        self.entry_data = dict(data)          # same data as the coordinator: no reload
+        self.client.host = ip
+        self.hass.config_entries.async_update_entry(entry, data=data)
+
     async def _async_update_data(self) -> ZKData:
         try:
             records, raw, enrolled = await self.hass.async_add_executor_job(self._poll)
@@ -283,6 +301,8 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, AuxMixin, DataU
             self._track_reachability(False)
             raise UpdateFailed(f"cannot reach {self.client.host}: {ex}") from ex
         self._track_reachability(True)
+        if self.push:
+            self._note_push_address()
         if raw is not None:
             self._apply_raw(raw)
         if self.enrollment:
