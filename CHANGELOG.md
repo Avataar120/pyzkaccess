@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.3 (unreleased)
+## 0.7.3 (2026-12-25)
 
 - PUSH terminals are no longer identified by their IP address:
   - when a terminal calls from a new address (DHCP lease, VLAN move…), its entry follows it at once, without a reload;
