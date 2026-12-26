@@ -159,9 +159,9 @@ const I18N = {
     alert_missing: "{n} finger(s) are not known in every format (ZKFinger V10 / V13): enroll them once on a reader of the missing format.",
     alert_assign: "{n} item(s) were added on a reader without a request from Home Assistant: assign them or delete them.",
     alert_unplaced: "{n} finger(s) to specify: tell which finger each one is.",
-    see: "See", readers_ok: "{a}/{n} readers up to date",
-    act_sync: "Syncing: {r}", act_check: "Checking: {r}", act_enrollment: "Enrollment: {r}",
-    act_identification: "Identification: {r}", act_journal: "Putting back: {r}",
+    see: "See", online: "Online",
+    act_sync: "Syncing", act_enrollment: "Enrollment",
+    act_identification: "Identification", act_journal: "Putting back",
     reader_for_enroll: "Reader to enroll on", reader_for_identify: "Reader to place the finger on", reader_unavailable: "not available ({r})",
     enroll_spread: "Fingerprint saved in Home Assistant: sending it to the readers…",
     enroll_spread_done: "Fingerprint on every reader of its format.",
@@ -355,9 +355,9 @@ const I18N = {
     alert_missing: "{n} doigt(s) ne sont pas connus dans tous les formats (ZKFinger V10 / V13) : enregistrez-les une fois sur un lecteur du format manquant.",
     alert_assign: "{n} élément(s) ajouté(s) sur un lecteur sans demande de Home Assistant : affectez-les ou supprimez-les.",
     alert_unplaced: "{n} doigt(s) à préciser : indiquez de quel doigt il s'agit.",
-    see: "Voir", readers_ok: "{a}/{n} lecteurs à jour",
-    act_sync: "Synchronisation : {r}", act_check: "Vérification : {r}", act_enrollment: "Enregistrement : {r}",
-    act_identification: "Identification : {r}", act_journal: "Remise en place : {r}",
+    see: "Voir", online: "En ligne",
+    act_sync: "Synchronisation", act_enrollment: "Enregistrement",
+    act_identification: "Identification", act_journal: "Remise en place",
     reader_for_enroll: "Lecteur sur lequel enregistrer", reader_for_identify: "Lecteur sur lequel poser le doigt", reader_unavailable: "indisponible ({r})",
     enroll_spread: "Empreinte enregistrée dans Home Assistant : envoi aux lecteurs…",
     enroll_spread_done: "Empreinte présente sur tous les lecteurs de son format.",
@@ -474,6 +474,8 @@ main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 48px; display: flex
 .cred .btns { display: flex; gap: 6px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 500; white-space: nowrap; }
 .status { margin-left: auto; }
+.rlist { display: grid; grid-template-columns: auto auto; gap: 2px 10px; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: 12px; line-height: 1.4; text-align: left; color: inherit; }
+.rlist b { font-weight: 500; }
 input, select { font: inherit; font-size: 14px; color: inherit; background: var(--zk-card); padding: 8px 10px;
   border-radius: 8px; border: 1px solid var(--zk-line); min-height: 40px; }
 label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--zk-muted); }
@@ -1397,20 +1399,21 @@ class ZkAccessPanel extends HTMLElement {
 
   renderHeader() {
     const s = this._s, readers = this.readers();
-    const ok = readers.filter((r) => r.state === "aligned" && r.online).length;
     const nAssign = (s.ref?.quarantine || []).length;
     const tabs = ["people", "assign", "activity", "devices", "settings"].map((v) =>
       `<button class="tab ${s.view === v ? "on" : ""}" data-act="tab" data-v="${v}">${this.t("tab_" + v)}${v === "assign" && nAssign ? `<span class="badge">${nAssign}</span>` : ""}</button>`).join("");
-    const good = readers.length && ok === readers.length;
-    // Something running on a reader (sync, check, enrollment...): said at the top right.
-    const kinds = ["sync", "enrollment", "identification", "journal", "check"];
-    const doing = (r) => (r.busy && r.busy !== "offline" ? r.busy : null) || r.activity || null;
-    const act = kinds.map((k) => [k, readers.filter((r) => doing(r) === k)]).find(([, rs]) => rs.length);
-    const busyPill = act ? `<button class="pill" data-act="tab" data-v="devices" style="border:0;cursor:pointer;background:#fff4e5;color:#b54708">
-      <span class="spin" style="width:10px;height:10px;border-width:2px;vertical-align:-1px"></span> ${esc(this.t("act_" + act[0], { r: act[1].map((r) => r.name).join(", ") }))}</button>` : "";
+    // Top right: every reader set up in Home Assistant, one per line, with its status. One that
+    // did not answer at startup is not in readers() but is offline all the same. What runs on
+    // a reader is said on its line; the periodic check is routine: not shown.
+    const kinds = ["sync", "enrollment", "identification", "journal"];
+    const lines = [...readers, ...(s.ref?.not_loaded || [])].sort((a, b) => a.name.localeCompare(b.name)).map((r) => {
+      const doing = r.online && [r.busy, r.activity].find((k) => kinds.includes(k));
+      const color = !r.online ? "#b42318" : doing ? "#b54708" : "#067647";
+      return `<b>${esc(r.name)}</b><span style="color:${color}">${doing ? `<span class="spin" style="width:9px;height:9px;border-width:2px;vertical-align:-1px"></span>` : "●"} ${this.t(!r.online ? "offline" : doing ? "act_" + doing : "online")}</span>`;
+    }).join("");
     return `<header><div class="bar"><span id="menu-slot"></span><h1>${esc(s.ref?.settings?.panel_title || this.t("title"))}</h1>
       ${s.ref ? `<button class="btn sm status" data-act="reload" title="${this.t("reload")}" aria-label="${this.t("reload")}">↻ ${this.t("reload")}</button>` : ""}
-      ${busyPill || (readers.length ? `<button class="pill" data-act="tab" data-v="devices" style="border:0;cursor:pointer;background:${good ? "#e7f6ee" : "#fdecea"};color:${good ? "#067647" : "#b42318"}">● ${this.t("readers_ok", { a: ok, n: readers.length })}</button>` : "")}
+      ${lines ? `<button class="rlist" data-act="tab" data-v="devices">${lines}</button>` : ""}
       </div><nav>${tabs}</nav></header>`;
   }
 

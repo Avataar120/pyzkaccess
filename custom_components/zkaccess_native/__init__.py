@@ -11,6 +11,7 @@ from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
@@ -25,7 +26,7 @@ from .coordinator import ZKCoordinator
 from .repairs import note_setup_done, note_setup_waiting
 from .push_server import push_servers
 from .panel import async_register_panel, async_unregister_panel
-from .installation import installation
+from .installation import SIGNAL_INSTALLATION, installation
 from .store import AccessStore
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.EVENT, Platform.SENSOR, Platform.SWITCH]
@@ -179,6 +180,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ZKConfigEntry) -> bool:
     try:
         await coordinator.async_config_entry_first_refresh()
     except ConfigEntryNotReady:
+        async_dispatcher_send(hass, SIGNAL_INSTALLATION)      # shown offline in the panel
         if server is not None:
             note_setup_waiting(hass, entry)     # the terminal does not call: repair issue later
         raise

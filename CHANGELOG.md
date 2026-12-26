@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Panel, top right: every reader set up in the integration, one per line, with its status (online,
+  offline, or what is running on it). The periodic check is no longer shown there: a reader
+  offline was retried every 15 s and stayed displayed as "Checking". Updated as soon as a reader
+  goes offline or comes back; one that did not answer when Home Assistant started is listed too.
+
 ## 0.7.3 (2026-12-25)
 
 - PUSH terminals are no longer identified by their IP address:

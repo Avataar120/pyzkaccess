@@ -22,8 +22,10 @@ import time
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from homeassistant.components import persistent_notification
+from homeassistant.config_entries import SOURCE_IGNORE
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
@@ -90,6 +92,8 @@ class Installation:
         #: entry id -> what the last pass found (for the panel)
         self.last: dict[str, dict[str, Any]] = {}
         self._isolation_notified: set[str] = set()
+        #: entry id -> stops watching that reader going offline / coming back
+        self._unsub_online: dict[str, Callable[[], None]] = {}
 
     # ---------------------------------------------------------------- storage
     async def async_load(self) -> None:
@@ -116,6 +120,7 @@ class Installation:
         await self.async_load()
         entry_id = coord.config_entry.entry_id
         self.readers[entry_id] = coord
+        self._watch_online(coord)
         self.mirror_store(coord)
         if self.ref is None:
             if not self._migration_source(coord):
@@ -136,6 +141,23 @@ class Installation:
             return
         self.schedule(entry_id, 0)
 
+    @callback
+    def _watch_online(self, coord: "ZKCoordinator") -> None:
+        """Tell the panel as soon as a reader goes offline or comes back."""
+        entry_id = coord.config_entry.entry_id
+        online = coord.last_update_success
+
+        @callback
+        def updated() -> None:
+            nonlocal online
+            if coord.last_update_success != online:
+                online = coord.last_update_success
+                async_dispatcher_send(self.hass, SIGNAL_INSTALLATION)
+
+        if unsub := self._unsub_online.pop(entry_id, None):
+            unsub()
+        self._unsub_online[entry_id] = coord.async_add_listener(updated)
+
     def _migration_source(self, coord: "ZKCoordinator") -> bool:
         """The reference is built from a PullSDK reader when there is one (its rights can be
         read back, and up to 0.6 it held the fingers' records); otherwise from the first."""
@@ -150,6 +172,8 @@ class Installation:
         executor and cannot be cut half-way)."""
         entry_id = coord.config_entry.entry_id
         self.readers.pop(entry_id, None)
+        if unsub_online := self._unsub_online.pop(entry_id, None):
+            unsub_online()
         unsub = self._timers.pop(entry_id, None)
         self._planned.pop(entry_id, None)
         if unsub:
@@ -481,6 +505,19 @@ class Installation:
                 "online": bool(coord.last_update_success), "busy": self.busy(coord),
                 "activity": self._activity.get(entry_id) or self._planned.get(entry_id)}
 
+    def not_loaded(self) -> list[dict[str, str]]:
+        """Readers configured but not set up (they did not answer when Home Assistant
+        started): offline for the panel, although they are not in ``readers``."""
+        out = []
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            # an ignored discovery is an entry too, but not a reader
+            if entry.disabled_by or entry.source == SOURCE_IGNORE or entry.entry_id in self.readers:
+                continue
+            devices = dr.async_entries_for_config_entry(dr.async_get(self.hass), entry.entry_id)
+            name = (devices[0].name_by_user or devices[0].name) if devices else None
+            out.append({"entry_id": entry.entry_id, "name": (name or entry.title or str(entry.unique_id)).strip()})
+        return out
+
     def _reader_view(self, coord: "ZKCoordinator") -> dict[str, Any]:
         """What differs, on one reader, between the reference and what was written there."""
         st = coord.store.data.get("sync_state") or {}
@@ -507,7 +544,8 @@ class Installation:
         fingerprints)."""
         ref = self.ref
         if ref is None:
-            return {"ready": False, "readers": [self.reader_state(c) for c in self.readers.values()]}
+            return {"ready": False, "readers": [self.reader_state(c) for c in self.readers.values()],
+                    "not_loaded": self.not_loaded()}
         numbering = ref.numbering
         views = {eid: self._reader_view(c) for eid, c in self.readers.items()}
 
@@ -563,6 +601,7 @@ class Installation:
                       for q in ref.data["quarantine"]]
         return {"ready": True, "persons": persons, "quarantine": quarantine, "alerts": self.alerts(),
                 "readers": [self.reader_state(c) for c in self.readers.values()],
+                "not_loaded": self.not_loaded(),
                 "settings": ref.settings, "max_person": numbering.max_person, "max_cards": numbering.max_cards}
 
     def alerts(self) -> dict[str, Any]:

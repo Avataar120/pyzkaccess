@@ -511,8 +511,8 @@ Disabling a person also disables their phones; each phone can also be disabled o
 | **Devices** | every reader with its state (aligned / isolated / new, online, fingerprint format) and an *Align* button; per reader: door (open / hold open / close, door settings written to the device, clock, cancel alarm), backups (download / restore / import), response time, polling interval, maintenance |
 | **Settings** | for the whole installation: numbering, action categories (incl. toggle), second-presentation delay, NFC tags for phones, automatic backups, keypad notifications, name of the page in the sidebar |
 
-The top right of the page says how many readers are up to date, or what is running on them
-(synchronisation, check, enrollment, identification).
+The top right of the page lists the readers set up in the integration, one per line, with their
+status: online, offline, or what is running on them (synchronisation, enrollment, identification).
 
 **Enrolling a fingerprint.** Fingerprints are captured by the device itself (there is no
 remote enrollment command). Click a free finger on the hand, pick its category: the page

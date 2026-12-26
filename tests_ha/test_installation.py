@@ -396,3 +396,40 @@ async def test_finger_import_is_admin_only(hass, two_readers, hass_ws_client, ha
                         "template": "SlnTUjIy"})
     msg = await ws.receive_json()
     assert not msg["success"] and msg["error"]["code"] == "unauthorized"
+
+
+async def test_reader_offline_is_told_to_the_panel_at_once(hass, two_readers):
+    """Top right of the panel: a reader lost, then back, is signalled without waiting a check."""
+    from homeassistant.helpers.dispatcher import async_dispatcher_connect
+    from custom_components.zkaccess_native.installation import SIGNAL_INSTALLATION
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    coord = inst.readers[a.entry_id]
+    seen = []
+    async_dispatcher_connect(hass, SIGNAL_INSTALLATION, lambda: seen.append(inst.reader_state(coord)["online"]))
+    coord.async_set_update_error(OSError("lost"))
+    await hass.async_block_till_done()
+    assert seen == [False]
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert seen[:2] == [False, True]
+
+
+async def test_reader_not_set_up_counts_as_offline(hass, two_readers, hass_ws_client):
+    """A reader that does not answer at startup is not in ``readers``: the panel gets it apart."""
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    # a discovery the user ignored is not a reader
+    MockConfigEntry(domain=DOMAIN, unique_id="IGNORED", title="Ignored", source="ignore").add_to_hass(hass)
+    call = _ws_caller(await hass_ws_client(hass))
+    assert (await call("state"))["not_loaded"] == []
+    await hass.config_entries.async_unload(a.entry_id)
+    await hass.async_block_till_done()
+    state = await call("state")
+    assert [r["entry_id"] for r in state["readers"]] == [f34.entry_id]
+    assert [r["entry_id"] for r in state["not_loaded"]] == [a.entry_id] and state["not_loaded"][0]["name"]
+    assert await hass.config_entries.async_setup(a.entry_id)
+    await hass.async_block_till_done()
+    assert (await call("state"))["not_loaded"] == []
