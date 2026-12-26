@@ -359,7 +359,7 @@ fingerprint went from ~10 s to a couple of seconds.
 
 | Command | Effect |
 |---|---|
-| `DATA UPDATE user CardNo=…<TAB>Pin=…<TAB>Password=…<TAB>Group=…<TAB>StartTime=…<TAB>EndTime=…<TAB>Name=…<TAB>Privilege=…` | create / update a user. `StartTime`/`EndTime` `0` = no limit. `Privilege`: 0 user, 2 enroller, 6 admin, 14 super admin |
+| `DATA UPDATE user CardNo=…<TAB>Pin=…<TAB>Password=…<TAB>Group=…<TAB>StartTime=…<TAB>EndTime=…<TAB>Name=…<TAB>Privilege=…` | create / update a user. `StartTime`/`EndTime` `0` = no limit. `Privilege`: 0 user, 2 enroller, 6 admin, 14 super admin. The integration writes 0 or 14 |
 | `DATA UPDATE userauthorize Pin=…<TAB>AuthorizeTimezoneId=…<TAB>AuthorizeDoorId=…<TAB>DevID=…` | door rights. `AuthorizeDoorId` is a bit mask (door 1 = 1, door 2 = 2, …) |
 | `DATA UPDATE templatev10 Pin=…<TAB>FingerID=…<TAB>Valid=…<TAB>Template=<base64>` | write a fingerprint (algorithm ≤ 10) |
 | `DATA UPDATE biodata pin=…<TAB>no=…<TAB>index=…<TAB>valid=…<TAB>duress=…<TAB>type=1<TAB>majorver=…<TAB>minorver=…<TAB>format=0<TAB>tmp=<base64>` | write a unified template (§7) |

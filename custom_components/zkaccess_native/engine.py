@@ -24,7 +24,7 @@ from typing import Any, Callable, Iterable, Optional
 
 from pyzkaccess_native import Template, User, ZKAccess
 
-from .reference import digest
+from .reference import PRIVILEGE_ADMIN, digest
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,7 +38,11 @@ TEMPLATE_LIGHT = ["Pin", "FingerID", "Size"]
 
 # ---------------------------------------------------------------- signatures
 def user_sig(row: dict[str, Any]) -> list[Any]:
-    return [str(row.get("Name") or ""), int(row.get("CardNo") or 0), str(row.get("Password") or "")]
+    """Name, card, code, and the role on the readers that have one (``Privilege`` read or wanted)."""
+    sig = [str(row.get("Name") or ""), int(row.get("CardNo") or 0), str(row.get("Password") or "")]
+    if "Privilege" in row:
+        sig.append(int(row["Privilege"] or 0))
+    return sig
 
 
 def tkey(pin: int, fid: int) -> str:
@@ -67,12 +71,14 @@ class Actual:
     auths: Optional[dict[int, int]]      # None: the reader cannot read its rights back
 
     @classmethod
-    def read(cls, client: ZKAccess, ignore: Iterable[int] = ()) -> "Actual":
+    def read(cls, client: ZKAccess, ignore: Iterable[int] = (), roles: bool = False) -> "Actual":
         skip = set(ignore)
+        fields = USER_FIELDS + (["Privilege"] if roles else [])
 
         def keep(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             return [r for r in rows if isinstance(r.get("Pin"), int) and r["Pin"] not in skip]
-        users = {r["Pin"]: user_sig(r) for r in keep(client.read_table("user", fields=USER_FIELDS))}
+        users = {r["Pin"]: user_sig({"Privilege": 0, **r} if roles else r)
+                 for r in keep(client.read_table("user", fields=fields))}
         templates = {tkey(r["Pin"], r["FingerID"]): int(r.get("Size") or 0)
                      for r in keep(client.read_table("templatev10", fields=TEMPLATE_LIGHT))}
         auths: Optional[dict[int, int]] = None
@@ -98,6 +104,8 @@ class Result:
     #: isolated reader: how far it is from the reference
     gaps: dict[str, int] = field(default_factory=dict)
     writes: int = 0
+    #: administrators found on the reader the first time its roles are managed (UserIDs)
+    admins: list[int] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------- comparison
@@ -138,6 +146,8 @@ def drift(actual: Actual, applied: dict[str, Any], applying: Optional[dict[str, 
             diverge.append(f"keypad code of UserID {pin} removed on the reader")
         if sig[0] != ref[0]:
             diverge.append(f"UserID {pin} renamed on the reader")
+        if sig[3:] != ref[3:]:
+            diverge.append(f"role of UserID {pin} changed on the reader")
     for pin in known_users:
         if int(pin) not in actual.users and None not in _allowed(applied, applying, "users", pin):
             diverge.append(f"UserID {pin} deleted on the reader")
@@ -234,7 +244,8 @@ def _apply(client: ZKAccess, desired: dict[str, Any], actual: Actual, applied: d
         have = actual.users.get(pin)
         if have == sig["users"][str(pin)]:
             continue
-        client.save_user(User(user_id=pin, name=row["Name"], card_no=row["CardNo"], password=row["Password"]),
+        client.save_user(User(user_id=pin, name=row["Name"], card_no=row["CardNo"], password=row["Password"],
+                              privilege=row.get("Privilege")),
                          merge=have is not None)
         writes += 1
     # 3. templates, rewritten per UserID (some firmware cannot delete one finger alone)
@@ -296,7 +307,7 @@ def _same_templates(client: ZKAccess, pin: int, want: dict[int, bytes], have: di
     return all(on_reader.get(fid) == digest(data) for fid, data in want.items())
 
 
-def adopt(client: ZKAccess, state: dict[str, Any], pins: Iterable[int]) -> None:
+def adopt(client: ZKAccess, state: dict[str, Any], pins: Iterable[int], roles: bool = False) -> None:
     """A change Home Assistant made itself on the reader (enrollment): take the reader's
     current content of ``pins`` as written, so the next pass does not put it to assign.
     Rights that cannot be read back keep their recorded value."""
@@ -304,7 +315,7 @@ def adopt(client: ZKAccess, state: dict[str, Any], pins: Iterable[int]) -> None:
     if applied is None:
         return
     pins = {int(p) for p in pins}
-    actual = Actual.read(client)
+    actual = Actual.read(client, roles=roles)
     users = applied.setdefault("users", {})
     templates = applied.setdefault("templates", {})
     auths = applied.setdefault("auths", {})
@@ -322,6 +333,20 @@ def adopt(client: ZKAccess, state: dict[str, Any], pins: Iterable[int]) -> None:
                 auths[str(pin)] = actual.auths[pin]
 
 
+def _take_roles(actual: Actual, state: dict[str, Any]) -> list[int]:
+    """What an older version wrote says nothing of the roles: record those the reader has.
+    Returns the administrators among them (empty once done)."""
+    admins: set[int] = set()
+    for written in (state.get("applied"), state.get("applying")):
+        for pin, sig in ((written or {}).get("users") or {}).items():
+            if len(sig) == 3:
+                role = (actual.users.get(int(pin)) or [None, None, None, 0])[3]
+                sig.append(role)
+                if role == PRIVILEGE_ADMIN:
+                    admins.add(int(pin))
+    return sorted(admins)
+
+
 def run(client: ZKAccess, desired: dict[str, Any], state: dict[str, Any], *,
         algorithm: Optional[int], ignore: Iterable[int] = (), persist: Callable[[], None] = lambda: None,
         align: bool = False, import_unknown: bool = True) -> Result:
@@ -333,7 +358,8 @@ def run(client: ZKAccess, desired: dict[str, Any], state: dict[str, Any], *,
     ``align``: the user asked to align an isolated (or new) reader on the reference: its
     unknown credentials are read for the quarantine (``import_unknown``), then everything
     is rewritten."""
-    actual = Actual.read(client, ignore)
+    roles = bool(desired.get("roles"))
+    actual = Actual.read(client, ignore, roles)
     current = state.get("state") or NEW
     applied = state.get("applied")
     if align:
@@ -362,6 +388,10 @@ def run(client: ZKAccess, desired: dict[str, Any], state: dict[str, Any], *,
         return Result(ISOLATED, divergence=["reader content differs from the reference"], gaps=gaps(actual, desired))
     if current == ISOLATED:
         return Result(ISOLATED, divergence=list(state.get("divergence") or []), gaps=gaps(actual, desired))
+    if roles and (admins := _take_roles(actual, state)):
+        # Nothing written now: they enter the reference first, or they would lose their role.
+        persist()
+        return Result(ALIGNED, applied=applied, admins=admins)
     new, diverge = drift(actual, applied, state.get("applying"))
     if diverge:
         state.update(state=ISOLATED, divergence=diverge)

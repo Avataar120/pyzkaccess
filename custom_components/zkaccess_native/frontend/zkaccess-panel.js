@@ -38,7 +38,7 @@ const I18N = {
     unassigned: "Unassigned",
     unassigned_help: "UserIDs stored in the device that don't follow the “person + category” numbering (e.g. created on the keypad).",
     assign: "Assign to a person…", delete: "Delete", cancel: "Cancel", save: "Save", done: "Done", close: "Close",
-    back: "← People", access_enabled: "Access enabled", fingerprints_title: "Fingerprints",
+    back: "← People", access_enabled: "Access enabled", admin: "Admin", admin_of: "Administrator ({r})", admin_help: "May open the menu of these readers with any of their fingerprints, cards or codes", fingerprints_title: "Fingerprints",
     fingers_help: "Each enrolled finger belongs to a category. Click a free finger to enroll it, or an enrolled finger to change its category or delete it.",
     left_hand: "Left hand", right_hand: "Right hand",
     finger_little: "Little", finger_ring: "Ring", finger_middle: "Middle", finger_index: "Index", finger_thumb: "Thumb",
@@ -234,7 +234,7 @@ const I18N = {
     unassigned: "Non rattachés",
     unassigned_help: "UserID présents dans le lecteur qui ne suivent pas la numérotation « personne + catégorie » (ex. créés au clavier).",
     assign: "Rattacher à une personne…", delete: "Supprimer", cancel: "Annuler", save: "Enregistrer", done: "Terminer", close: "Fermer",
-    back: "← Personnes", access_enabled: "Accès actif", fingerprints_title: "Empreintes",
+    back: "← Personnes", access_enabled: "Accès actif", admin: "Admin", admin_of: "Administrateur ({r})", admin_help: "Peut ouvrir le menu de ces lecteurs avec n'importe lequel de ses doigts, cartes ou codes", fingerprints_title: "Empreintes",
     fingers_help: "Chaque doigt enregistré appartient à une catégorie. Cliquez sur un doigt libre pour l'enregistrer, ou sur un doigt enregistré pour changer sa catégorie ou le supprimer.",
     left_hand: "Main gauche", right_hand: "Main droite",
     finger_little: "Auriculaire", finger_ring: "Annulaire", finger_middle: "Majeur", finger_index: "Index", finger_thumb: "Pouce",
@@ -649,6 +649,8 @@ class ZkAccessPanel extends HTMLElement {
   /** People of the reference (the same on every reader). */
   persons() { return this._s.ref?.persons || []; }
   readers() { return this._s.ref?.readers || []; }
+  /** Readers whose users can be administrators (PUSH terminals), offline ones included. */
+  roleReaders() { return [...this.readers(), ...(this._s.ref?.not_loaded || [])].filter((r) => r.roles); }
   readerName(id) { return this.readers().find((r) => r.entry_id === id)?.name || id; }
   /** 0.7: every reader holds the same people, so every access event counts. */
   mine(h) { return true; }
@@ -768,6 +770,7 @@ class ZkAccessPanel extends HTMLElement {
         s.modal = null; await this.refresh(); s.person = r.person; break;
       }
       case "toggle-person": await this.rcall("person/enable", { person: Number(d.p), enabled: el.checked }); await this.refresh(); return;
+      case "toggle-admin": await this.rcall("person/admin", { person: Number(d.p), admin: el.checked }); await this.refresh(); return;
       case "toggle-cat": await this.rcall("person/category_enable", { person: Number(d.p), digit: Number(d.d), enabled: el.checked }); await this.refresh(); return;
       case "save-identity": {
         await this.rcall("person/save", { person: s.person, name: this.val("id-name"), ha_person: this.val("id-ha") || null }, this.t("saved"));
@@ -1461,7 +1464,7 @@ class ZkAccessPanel extends HTMLElement {
       const unplaced = p.fingers.some((f) => f.finger == null);
       return `<tr class="click" data-act="open-person" data-p="${p.num}">
         <td><div class="row"><span class="avatar" style="background:${this.color(p.num)}">${esc((p.name || "?")[0].toUpperCase())}</span>
-          <div><b style="font-weight:500">${esc(p.name || this.t("person_no", { n: p.num }))}</b><div class="muted">${this.t("person_no", { n: p.num })}${unplaced ? ` · <span style="color:#b45309">${this.t("finger_to_specify")}</span>` : ""}</div></div></div></td>
+          <div><b style="font-weight:500">${esc(p.name || this.t("person_no", { n: p.num }))}</b>${p.admin && this.roleReaders().length ? ` <span class="pill" style="background:#eef2ff;color:#3538cd">${this.t("admin")}</span>` : ""}<div class="muted">${this.t("person_no", { n: p.num })}${unplaced ? ` · <span style="color:#b45309">${this.t("finger_to_specify")}</span>` : ""}</div></div></div></td>
         ${this.plain() ? `<td>${p.fingers.length}</td>` : `<td><div class="row" style="gap:6px">${cats}</div></td>`}
         <td>${card || this.t("none")}</td><td>${code ? this.t("yes") : this.t("none")}</td>
         <td>${this.dots(this.personStatus(p))}</td>
@@ -1631,7 +1634,9 @@ class ZkAccessPanel extends HTMLElement {
       <div class="row"><a href="#" data-act="back" style="color:var(--zk-accent);text-decoration:none">${this.t("back")}</a>
         <span class="avatar" style="background:${this.color(p.num)};width:46px;height:46px;font-size:19px">${esc((p.name || "?")[0].toUpperCase())}</span>
         <div><h2 style="margin:0;font-size:22px;font-weight:500">${esc(p.name || this.t("person_no", { n: p.num }))}</h2><div class="muted">${this.t("person_no", { n: p.num })} · ${this.dots(this.personStatus(p))}</div></div>
-        <label class="chk" style="margin-left:auto;font-weight:500"><input type="checkbox" data-act="toggle-person" data-p="${p.num}" ${p.enabled ? "checked" : ""}>${this.t("access_enabled")}</label></div>
+        <div class="row" style="margin-left:auto;gap:6px 20px">
+        ${this.roleReaders().length ? `<label class="chk" style="font-weight:500" title="${esc(this.t("admin_help"))}"><input type="checkbox" data-act="toggle-admin" data-p="${p.num}" ${p.admin ? "checked" : ""}>${esc(this.t("admin_of", { r: this.roleReaders().map((r) => r.name).join(", ") }))}</label>` : ""}
+        <label class="chk" style="font-weight:500"><input type="checkbox" data-act="toggle-person" data-p="${p.num}" ${p.enabled ? "checked" : ""}>${this.t("access_enabled")}</label></div></div>
       <div class="cols"><div class="grow">
         <section class="card"><div class="row"><h2 style="margin:0">${this.t("fingerprints_title")}</h2>
           <button class="btn sm" style="margin-left:auto" data-act="identify-start">${this.t("identify")}</button></div><p class="sub">${this.t("fingers_help")}</p>

@@ -31,6 +31,8 @@ REFERENCE_VERSION = 1
 NAME_MAX = 24
 #: Template algorithms the reference knows (``~ZKFPVersion`` of the readers).
 ALGORITHMS = (10, 13)
+#: ``Privilege`` of a super administrator on a PUSH terminal (0 = user).
+PRIVILEGE_ADMIN = 14
 FINGERS = range(10)  # ZKTeco numbering: 0 = left little ... 4 = left thumb, 5 = right thumb ... 9 = right little
 
 DEFAULT_REFERENCE: dict[str, Any] = {
@@ -132,6 +134,8 @@ class Reference:
     @staticmethod
     def new_person(name: str, ha_person: Optional[str] = None) -> dict[str, Any]:
         return {"name": name, "ha_person": ha_person, "enabled": True, "categories_off": [],
+                # may open the menu of the readers that have user roles (PUSH terminals)
+                "admin": False,
                 # category digit (str) -> list of card numbers by slot (None = free slot)
                 "cards": {},
                 # category digit (str) -> keypad code
@@ -170,6 +174,10 @@ class Reference:
 
     def person_enable(self, num: int, enabled: bool) -> None:
         self.person(num)["enabled"] = bool(enabled)
+        self.touch()
+
+    def person_admin(self, num: int, admin: bool) -> None:
+        self.person(num)["admin"] = bool(admin)
         self.touch()
 
     def category_enable(self, num: int, digit: int, enabled: bool) -> None:
@@ -405,10 +413,17 @@ class Reference:
         return bool(p and cat and cat.get("relay") and p.get("enabled", True)
                     and digit not in p.get("categories_off", []))
 
-    def desired(self, algorithm: Optional[int], door_mask: int) -> dict[str, Any]:
+    def _privilege(self, p: dict[str, Any], digit: int) -> int:
+        """Role written with a UserID. All the UserIDs of an administrator get it (any of
+        their fingers opens the menu), except those switched off."""
+        on = p.get("enabled", True) and digit not in p.get("categories_off", [])
+        return PRIVILEGE_ADMIN if p.get("admin") and on else 0
+
+    def desired(self, algorithm: Optional[int], door_mask: int, roles: bool = False) -> dict[str, Any]:
         """Exactly what one reader must hold:
 
-        - ``users``: UserID -> ``{"Name", "CardNo", "Password"}``
+        - ``users``: UserID -> ``{"Name", "CardNo", "Password"}``, and ``"Privilege"`` for a
+          reader with user roles (``roles``)
         - ``templates``: ``(UserID, FingerID)`` -> template bytes (only the templates of the
           reader's ``algorithm``; none for a reader without fingerprints, ``None``)
         - ``auths``: UserID -> door mask (time zone 1)
@@ -429,6 +444,8 @@ class Reference:
             card = cards[slot] if slot < len(cards) else None
             users[uid] = {"Name": p["name"], "CardNo": int(card or 0),
                           "Password": "" if slot else p["codes"].get(str(digit), "")}
+            if roles:
+                users[uid]["Privilege"] = self._privilege(p, digit)
             if self.has_rights(num, digit):
                 auths[uid] = door_mask
         if algorithm is not None:
@@ -450,4 +467,4 @@ class Reference:
                             taken.add(fid)
                         templates[(uid, fid)] = unb64(f["templates"][str(algorithm)])
                         placement[f["id"]] = (uid, fid)
-        return {"users": users, "templates": templates, "auths": auths, "placement": placement}
+        return {"users": users, "templates": templates, "auths": auths, "placement": placement, "roles": roles}

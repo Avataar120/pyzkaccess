@@ -399,3 +399,73 @@ def test_align_of_a_push_terminal_holding_the_reference_rewrites_no_template(f34
         monkeypatch.setattr(dev, name, lambda *a, _o=original, _n=name, **k: writes.append(_n) or _o(*a, **k))
     r = _pass(dev, ref, {}, align=True)
     assert r.state == engine.ALIGNED and writes == []        # only the unreadable rights are rewritten
+
+
+# ------------------------------------------------------------ administrators
+def _roles(term):
+    return {int(r["pin"]): int(r["privilege"]) for r in term.tables["user"]}
+
+
+def _pass_roles(dev, ref, state, **kw):
+    return engine.run(dev, ref.desired(10, 1, roles=True), state, algorithm=10, **kw)
+
+
+def test_admin_is_written_on_a_push_terminal(f34):
+    dev, term = f34
+    ref, state = _ref(), {}
+    _pass_roles(dev, ref, state, align=True)
+    assert set(_roles(term).values()) == {0}
+    ref.person_admin(10, True)
+    assert _pass_roles(dev, ref, state).writes == 2           # his two UserIDs, nobody else's
+    assert _roles(term) == {100: 14, 108: 14, 200: 0}
+    assert _pass_roles(dev, ref, state).writes == 0
+    user = next(r for r in term.tables["user"] if r["pin"] == "100")
+    assert user["name"] == "Cedric" and user["password"] == "1234" and user["cardno"] == "4242"
+    # what is switched off does not open the menu either
+    ref.category_enable(10, 8, False)
+    _pass_roles(dev, ref, state)
+    assert _roles(term) == {100: 14, 108: 0, 200: 0}
+    ref.person_enable(10, False)
+    _pass_roles(dev, ref, state)
+    assert set(_roles(term).values()) == {0}
+    ref.person_enable(10, True)
+    ref.person_admin(10, False)
+    _pass_roles(dev, ref, state)
+    assert set(_roles(term).values()) == {0}
+
+
+def test_role_changed_at_the_keypad_isolates(f34):
+    dev, term = f34
+    ref, state = _ref(), {}
+    _pass_roles(dev, ref, state, align=True)
+    next(r for r in term.tables["user"] if r["pin"] == "200")["privilege"] = "14"
+    r = _pass_roles(dev, ref, state)
+    assert r.state == engine.ISOLATED and r.divergence == ["role of UserID 200 changed on the reader"]
+    assert _pass_roles(dev, ref, state, align=True).state == engine.ALIGNED
+    assert _roles(term)[200] == 0
+
+
+def test_admin_set_before_roles_were_managed_is_kept(f34):
+    """Upgrade: the reader was written by a version that knew nothing of the roles."""
+    dev, term = f34
+    ref, state = _ref(), {}
+    _pass(dev, ref, state, align=True)
+    assert {len(s) for s in state["applied"]["users"].values()} == {3}
+    next(r for r in term.tables["user"] if r["pin"] == "200")["privilege"] = "14"
+    r = _pass_roles(dev, ref, state)
+    assert r.state == engine.ALIGNED and r.admins == [200] and r.writes == 0
+    assert _roles(term)[200] == 14                            # not demoted meanwhile
+    ref.person_admin(20, True)
+    r = _pass_roles(dev, ref, state)
+    assert r.state == engine.ALIGNED and not r.admins and r.writes == 0
+    assert _roles(term) == {100: 0, 108: 0, 200: 14}
+
+
+def test_admin_never_reaches_an_ma500(ma500):
+    dev, emu = ma500
+    ref, state = _ref(), {}
+    _pass(dev, ref, state, align=True)
+    ref.person_admin(10, True)
+    r = _pass(dev, ref, state)
+    assert r.state == engine.ALIGNED and r.writes == 0
+    assert {u.get("Privilege") or 0 for u in emu.state.data["user"]} == {0}

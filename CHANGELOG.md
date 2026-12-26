@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Administrators** (PUSH terminals, F34 Lite): an *Administrator* box per person, written with
+  their UserIDs (`Privilege` 14). Not written to PullSDK devices: an MA500 has no such role, its menu
+  has an admin code. An administrator already set on the terminal is kept; a role changed in the
+  terminal's own menu isolates it.
 - Panel, top right: every reader set up in the integration, one per line, with its status (online,
   offline, or what is running on it). The periodic check is no longer shown there: a reader
   offline was retried every 15 s and stayed displayed as "Checking". Updated as soon as a reader

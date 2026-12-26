@@ -505,7 +505,7 @@ Disabling a person also disables their phones; each phone can also be disabled o
 
 | Tab | What you can do |
 |---|---|
-| **People** | list, search, create; per person: a two-hand view of enrolled fingers with their category, move a finger to another category or another finger, delete it (in one format or all); cards and codes per category; paired phones; enable / disable all access; switch each category on or off for that person (*Active* column: the readers refuse its credentials and Home Assistant sees them as denied); link to a Home Assistant person; delete. Every finger, card and code shows a dot per reader: held, being written, missing in that reader's fingerprint format. |
+| **People** | list, search, create; per person: a two-hand view of enrolled fingers with their category, move a finger to another category or another finger, delete it (in one format or all); cards and codes per category; paired phones; enable / disable all access; switch each category on or off for that person (*Active* column: the readers refuse its credentials and Home Assistant sees them as denied); link to a Home Assistant person; *Administrator* (PUSH terminals only, see below); delete. Every finger, card and code shows a dot per reader: held, being written, missing in that reader's fingerprint format. |
 | **To assign** | credentials added on a reader without a request from Home Assistant (a user, card, code or finger enrolled at the keypad): taken off the reader and kept here, fingerprint template included, to be given to a person and category (then written to every reader) or deleted |
 | **Activity** | live log with names, reader, category, method (fingerprint, card, code, remote) and second presentations; filters; unknown cards can be assigned in one click |
 | **Devices** | every reader with its state (aligned / isolated / new, online, fingerprint format) and an *Align* button; per reader: door (open / hold open / close, door settings written to the device, clock, cancel alarm), backups (download / restore / import), response time, polling interval, maintenance |
@@ -513,6 +513,13 @@ Disabling a person also disables their phones; each phone can also be disabled o
 
 The top right of the page lists the readers set up in the integration, one per line, with their
 status: online, offline, or what is running on them (synchronisation, enrollment, identification).
+
+**Administrators of a terminal.** A PUSH terminal (F34 Lite) has administrators among its users:
+they open its menu. The *Administrator* box of a person writes that role with all their UserIDs, on
+the PUSH terminals only; whatever is disabled for that person loses it too. The box is not shown
+without such a terminal: the menu of an MA500 is protected by an admin code, not by a user. An
+administrator already set on the terminal before this version is kept (the box gets ticked). A role
+changed later in the terminal's own menu isolates it, like any other change made there.
 
 **Enrolling a fingerprint.** Fingerprints are captured by the device itself (there is no
 remote enrollment command). Click a free finger on the hand, pick its category: the page

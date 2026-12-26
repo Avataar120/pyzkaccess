@@ -112,6 +112,14 @@ def ws_person_enable(hass, connection, msg) -> None:
     _change(hass, connection, msg, lambda inst: inst.ref.person_enable(msg["person"], msg["enabled"]))
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{P}/person/admin", vol.Required("person"): int,
+                                  vol.Required("admin"): bool})
+@websocket_api.require_admin
+@callback
+def ws_person_admin(hass, connection, msg) -> None:
+    _change(hass, connection, msg, lambda inst: inst.ref.person_admin(msg["person"], msg["admin"]))
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{P}/person/category_enable", vol.Required("person"): int,
                                   vol.Required("digit"): DIGIT, vol.Required("enabled"): bool})
 @websocket_api.require_admin
@@ -265,7 +273,7 @@ async def ws_settings_save(hass, connection, msg) -> None:
     await _guard(connection, msg, run())
 
 
-HANDLERS = (ws_state, ws_subscribe, ws_person_save, ws_person_delete, ws_person_enable, ws_category_enable,
+HANDLERS = (ws_state, ws_subscribe, ws_person_save, ws_person_delete, ws_person_enable, ws_person_admin, ws_category_enable,
             ws_credential_set, ws_finger_update, ws_finger_delete, ws_finger_import, ws_quarantine_assign, ws_quarantine_delete,
             ws_reader_align, ws_categories_save, ws_settings_save)
 

@@ -433,3 +433,35 @@ async def test_reader_not_set_up_counts_as_offline(hass, two_readers, hass_ws_cl
     assert await hass.config_entries.async_setup(a.entry_id)
     await hass.async_block_till_done()
     assert (await call("state"))["not_loaded"] == []
+
+
+async def test_admin_from_the_panel(hass, two_readers, hass_ws_client):
+    """The box ticked in the panel: written on the PUSH terminal only."""
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    await inst.async_pass(f34.entry_id, align=True)
+    call = _ws_caller(await hass_ws_client(hass))
+    state = await call("state")
+    assert {r["entry_id"]: r["roles"] for r in state["readers"]} == {a.entry_id: False, f34.entry_id: True}
+    assert state["persons"][0]["admin"] is False
+    await call("person/admin", person=10, admin=True)
+    await _settle(hass, inst, [a, f34])
+    await inst.async_pass(f34.entry_id)
+    assert (await call("state"))["persons"][0]["admin"] is True
+    assert {r["privilege"] for r in term.tables["user"]} == {"14"}
+    assert {u["Privilege"] for u in emu.state.data["user"]} == {0}
+
+
+async def test_admin_already_on_the_terminal_enters_the_reference(hass, two_readers):
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    await inst.async_pass(f34.entry_id, align=True)
+    applied = inst.readers[f34.entry_id].store.data["sync_state"]["applied"]
+    applied["users"] = {k: v[:3] for k, v in applied["users"].items()}      # written by 0.7.3
+    term.tables["user"][0]["privilege"] = "14"
+    await inst.async_pass(f34.entry_id)
+    assert inst.ref.person(10)["admin"] is True
+    r = await inst.async_pass(f34.entry_id)
+    assert r.state == engine.ALIGNED and term.tables["user"][0]["privilege"] == "14"

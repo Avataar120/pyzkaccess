@@ -31,7 +31,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 
 from . import engine
-from .const import DOMAIN, IDENTIFY_PINS
+from .const import CONF_PROTOCOL, DOMAIN, IDENTIFY_PINS, PROTOCOL_PUSH
 from .migrate import build_reference
 from .reference import Reference
 
@@ -70,6 +70,12 @@ def installation(hass: HomeAssistant) -> "Installation":
     if inst is None:
         inst = data["installation"] = Installation(hass)
     return inst
+
+
+def has_roles(coord: "ZKCoordinator") -> bool:
+    """PUSH terminals have administrators among their users (they open its menu). A PullSDK
+    device does not: the menu of an MA500 is protected by an admin code."""
+    return coord.push
 
 
 class Installation:
@@ -163,7 +169,6 @@ class Installation:
         read back, and up to 0.6 it held the fingers' records); otherwise from the first."""
         if not coord.push:
             return True
-        from .const import CONF_PROTOCOL, PROTOCOL_PUSH
         return not any(e.data.get(CONF_PROTOCOL) != PROTOCOL_PUSH and not e.disabled_by
                        for e in self.hass.config_entries.async_entries(DOMAIN))
 
@@ -326,7 +331,7 @@ class Installation:
         entry_id = coord.config_entry.entry_id
         store = coord.store
         state = store.data.setdefault("sync_state", {})
-        desired = self.ref.desired(algorithm(coord), coord.manager.door_mask)
+        desired = self.ref.desired(algorithm(coord), coord.manager.door_mask, has_roles(coord))
         hass = self.hass
 
         def persist() -> None:
@@ -396,6 +401,13 @@ class Installation:
             await coord.async_refresh_snapshot(silent=True)
         if result.state == engine.ALIGNED:
             self.schedule(entry_id, CHECK_INTERVAL)
+        if result.admins:
+            owners = {o[0] for o in map(self.ref.owner, result.admins) if o}
+            for num in owners:
+                self.ref.person_admin(num, True)
+            _LOGGER.warning("%s: administrator(s) already set on the reader, kept: person %s",
+                            coord.reader_name(), ", ".join(map(str, sorted(owners))))
+            self.changed()
         async_dispatcher_send(self.hass, SIGNAL_INSTALLATION)
         return result
 
@@ -415,7 +427,8 @@ class Installation:
         try:
             def job() -> bytes:
                 tpl = next((t for t in coord.client.get_templates(user_id) if t.finger_id == finger_id), None)
-                engine.adopt(coord.client, state, [user_id] + ([enr["temp"]] if enr.get("temp") is not None else []))
+                engine.adopt(coord.client, state, [user_id] + ([enr["temp"]] if enr.get("temp") is not None else []),
+                             roles=has_roles(coord))
                 if tpl is None:
                     raise ValueError(f"template {user_id}:{finger_id} not found after enrollment")
                 return bytes(tpl.template)
@@ -500,12 +513,13 @@ class Installation:
         state = coord.store.data.get("sync_state") or {}
         last = self.last.get(entry_id, {})
         return {"entry_id": entry_id, "name": coord.reader_name(), "algorithm": algorithm(coord),
+                "roles": has_roles(coord),
                 "state": state.get("state") or engine.NEW, "divergence": state.get("divergence") or [],
                 "gaps": last.get("gaps") or {}, "error": last.get("error"), "checked": last.get("at"),
                 "online": bool(coord.last_update_success), "busy": self.busy(coord),
                 "activity": self._activity.get(entry_id) or self._planned.get(entry_id)}
 
-    def not_loaded(self) -> list[dict[str, str]]:
+    def not_loaded(self) -> list[dict[str, Any]]:
         """Readers configured but not set up (they did not answer when Home Assistant
         started): offline for the panel, although they are not in ``readers``."""
         out = []
@@ -515,14 +529,15 @@ class Installation:
                 continue
             devices = dr.async_entries_for_config_entry(dr.async_get(self.hass), entry.entry_id)
             name = (devices[0].name_by_user or devices[0].name) if devices else None
-            out.append({"entry_id": entry.entry_id, "name": (name or entry.title or str(entry.unique_id)).strip()})
+            out.append({"entry_id": entry.entry_id, "name": (name or entry.title or str(entry.unique_id)).strip(),
+                        "roles": entry.data.get(CONF_PROTOCOL) == PROTOCOL_PUSH})
         return out
 
     def _reader_view(self, coord: "ZKCoordinator") -> dict[str, Any]:
         """What differs, on one reader, between the reference and what was written there."""
         st = coord.store.data.get("sync_state") or {}
         algo = algorithm(coord)
-        desired = self.ref.desired(algo, coord.manager.door_mask)
+        desired = self.ref.desired(algo, coord.manager.door_mask, has_roles(coord))
         want = engine.signatures(desired)
         applied = st.get("applied") or {}
         have_u = applied.get("users", {})
@@ -595,7 +610,8 @@ class Installation:
                 fingers.append({"id": f["id"], "digit": f["digit"], "finger": f.get("finger"), "fid": f.get("fid"),
                                 "formats": sorted(int(a) for a in f["templates"]), "status": status, "at": at})
             persons.append({"num": num, "name": p["name"], "ha_person": p.get("ha_person"),
-                            "enabled": p.get("enabled", True), "categories_off": p.get("categories_off", []),
+                            "enabled": p.get("enabled", True), "admin": bool(p.get("admin")),
+                            "categories_off": p.get("categories_off", []),
                             "categories": cats, "fingers": fingers})
         quarantine = [{k: v for k, v in q.items() if k not in ("template", "code")} | {"has_code": bool(q.get("code"))}
                       for q in ref.data["quarantine"]]
