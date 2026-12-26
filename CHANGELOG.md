@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.4 (2026-12-26)
 
 - **Administrators** (PUSH terminals, F34 Lite): an *Administrator* box per person, written with
   their UserIDs (`Privilege` 14). Not written to PullSDK devices: an MA500 has no such role, its menu

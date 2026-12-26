@@ -465,3 +465,12 @@ async def test_admin_already_on_the_terminal_enters_the_reference(hass, two_read
     assert inst.ref.person(10)["admin"] is True
     r = await inst.async_pass(f34.entry_id)
     assert r.state == engine.ALIGNED and term.tables["user"][0]["privilege"] == "14"
+
+
+async def test_admin_box_is_admin_only(hass, two_readers, hass_ws_client, hass_read_only_access_token):
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    call = _ws_caller(await hass_ws_client(hass, hass_read_only_access_token))
+    assert (await call("person/admin", ok=False, person=10, admin=True))["code"] == "unauthorized"
+    assert inst.ref.person(10)["admin"] is False
