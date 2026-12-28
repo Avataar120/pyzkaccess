@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.6 (2026-12-28)
 
 - Panel: *Replace fingerprint* on an enrolled finger. The new fingerprint is enrolled on a reader or
   on the USB reader of the PC, with the same steps as a new finger. A reader refuses a finger it
