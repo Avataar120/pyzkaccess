@@ -33,7 +33,7 @@ from homeassistant.helpers.storage import Store
 from . import engine
 from .const import CONF_PROTOCOL, DOMAIN, IDENTIFY_PINS, PROTOCOL_PUSH
 from .migrate import build_reference
-from .reference import Reference
+from .reference import Reference, reader_source
 
 if TYPE_CHECKING:
     from .coordinator import ZKCoordinator
@@ -109,6 +109,8 @@ class Installation:
             data = await self._store.async_load()
             if data:
                 self.ref = Reference(data)
+                if self.ref.record_usb_sources():
+                    self.save()
             self._loaded = True
 
     @callback
@@ -438,7 +440,7 @@ class Installation:
                 raise ValueError(f"UserID {user_id} does not belong to a person")
             physical = enr.get("physical")
             self.ref.finger_add(split[0], split[1], physical, algo, data,
-                                fid=None if physical is not None else finger_id)
+                                fid=None if physical is not None else finger_id, source=self._source(coord))
             await coord.store.async_save_now()
             await self.async_save_now()
         except Exception:  # noqa: BLE001 - the finger stays on the reader: put to assign at the next pass
@@ -447,6 +449,20 @@ class Installation:
         finally:
             coord.enrollment_collecting = False
         self.changed()
+
+    @staticmethod
+    def _source(coord: "ZKCoordinator") -> dict[str, Any]:
+        return reader_source(coord.config_entry.entry_id, coord.reader_name())
+
+    def _sources_view(self, f: dict[str, Any]) -> list[dict[str, Any]]:
+        """What a finger was enrolled on, per format; a reader still set up has its current name."""
+        out = []
+        for algo, src in sorted(self.ref.finger_sources(f).items(), key=lambda kv: int(kv[0])):
+            src = src or {}
+            coord = self.readers.get(src.get("device"))
+            out.append({"format": int(algo), "kind": src.get("kind"),
+                        "name": coord.reader_name() if coord else src.get("name")})
+        return out
 
     async def _async_retry(self, coord: "ZKCoordinator", job: Callable[[], Any]) -> Any:
         """Run ``job`` on the reader, again while the reader refuses (a terminal refuses
@@ -471,7 +487,8 @@ class Installation:
                 raise ValueError(f"UserID {enr['user_id']} does not belong to a person")
             physical = enr.get("physical")
             self.ref.finger_add(split[0], split[1], physical, algo, bytes(tpl.template),
-                                fid=None if physical is not None else tpl.finger_id)
+                                fid=None if physical is not None else tpl.finger_id,
+                                source=self._source(coord))
             pending = coord.store.data.setdefault("pending_delete", [])
             if temp not in pending:
                 pending.append(temp)
@@ -608,7 +625,8 @@ class Installation:
                         k = engine.tkey(pin, fid)
                         status[eid] = self._status(v, v["want"]["templates"].get(k) == v["have_t"].get(k))
                 fingers.append({"id": f["id"], "digit": f["digit"], "finger": f.get("finger"), "fid": f.get("fid"),
-                                "formats": sorted(int(a) for a in f["templates"]), "status": status, "at": at})
+                                "formats": sorted(int(a) for a in f["templates"]),
+                                "sources": self._sources_view(f), "status": status, "at": at})
             persons.append({"num": num, "name": p["name"], "ha_person": p.get("ha_person"),
                             "enabled": p.get("enabled", True), "admin": bool(p.get("admin")),
                             "categories_off": p.get("categories_off", []),

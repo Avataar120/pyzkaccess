@@ -557,6 +557,9 @@ and quits after 10 minutes of inactivity (or starts with Windows, from its menu)
 `127.0.0.1` only and never keeps a template. Details, security and build:
 [agent/windows/README.md](agent/windows/README.md).
 
+Each finger on the hand carries a badge with what it was enrolled on: the reader's name, or *USB*.
+Fingers enrolled before 0.7.5 on a reader have no badge (it was not recorded).
+
 **Identifying a finger.** The device reports which UserID recognized a finger, not which
 of its fingerprints. *Identify a finger* (on a person, or from a free finger: *Already
 enrolled? Identify it on the reader*) uses the reader as a sensor: place a finger and the

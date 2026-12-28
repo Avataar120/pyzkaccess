@@ -469,3 +469,33 @@ def test_admin_never_reaches_an_ma500(ma500):
     r = _pass(dev, ref, state)
     assert r.state == engine.ALIGNED and r.writes == 0
     assert {u.get("Privilege") or 0 for u in emu.state.data["user"]} == {0}
+
+
+def test_finger_source_per_format():
+    from custom_components.zkaccess_native.reference import SOURCE_USB, Reference, reader_source
+    ref = Reference()
+    num = ref.person_save(None, "Cedric", None)
+    fid = ref.finger_add(num, 0, 6, 10, b"v10-template", source=reader_source("e1", "MA500"))
+    ref.finger_add(num, 0, 6, 13, b"v13-template", source=reader_source("e2", "F34"))
+    f = ref.finger(num, fid)
+    assert {a: s["name"] for a, s in ref.finger_sources(f).items()} == {"10": "MA500", "13": "F34"}
+    # enrolled again without a known reader: the previous one is not kept
+    ref.finger_add(num, 0, 6, 10, b"v10-again")
+    assert ref.finger_sources(f)["10"] is None
+    # a template of a USB reader is recognised; recorded before sources were kept: completed once
+    ref.finger_add(num, 0, 6, 10, b"J\xd9SR22" + bytes(300))
+    assert f["sources"]["10"] == {"kind": SOURCE_USB}
+    f.pop("sources")
+    assert ref.finger_sources(f) == {"10": None, "13": None}
+    assert (ref.record_usb_sources(), ref.record_usb_sources()) == (1, 0)
+    assert ref.finger_sources(f) == {"10": {"kind": SOURCE_USB}, "13": None}
+    ref.finger_delete(num, fid, 13)
+    assert list(ref.finger_sources(f)) == ["10"]
+    # the source declared at the enrollment wins over the tag of the template
+    ref.finger_add(num, 0, 7, 10, b"J\xd9SR22" + bytes(300), source=reader_source("e2", "F34"))
+    assert ref.finger_sources(ref.finger_at(num, 7))["10"]["name"] == "F34"
+    # a finger found on a reader, then assigned
+    q = ref.quarantine_add({"kind": "finger", "device": "e2", "device_name": "F34", "user_id": 100,
+                            "finger_id": 3, "template": b"rogue", "algorithm": 10})
+    ref.quarantine_assign(q["id"], num, 0, 3)
+    assert ref.finger_sources(ref.finger_at(num, 3))["10"]["name"] == "F34"

@@ -222,6 +222,7 @@ const I18N = {
     install_help: "These settings apply to every reader. People, fingerprints, cards and codes are kept by Home Assistant and written to every reader.",
     notify_assign: "Notify when something is added on a reader without a request",
     numbering_locked: "The numbering can only be changed while there is nobody.",
+    enrolled_on: "Enrolled on", source_unknown: "unknown", source_usb: "USB reader of a PC",
     finger_to_specify: "Finger to specify", ref_backups: "The people and fingerprints are kept by Home Assistant (included in its backups). The device backups below are copies of one reader.",
   },
   fr: {
@@ -418,6 +419,7 @@ const I18N = {
     install_help: "Ces réglages s'appliquent à tous les lecteurs. Les personnes, empreintes, cartes et codes sont tenus par Home Assistant et écrits dans tous les lecteurs.",
     notify_assign: "Notifier quand quelque chose est ajouté sur un lecteur sans demande",
     numbering_locked: "La numérotation ne peut être changée que lorsqu'il n'y a personne.",
+    enrolled_on: "Enregistrée sur", source_unknown: "inconnu", source_usb: "Lecteur USB d'un PC",
     finger_to_specify: "Doigt à préciser", ref_backups: "Les personnes et empreintes sont tenues par Home Assistant (incluses dans ses sauvegardes). Les sauvegardes ci-dessous sont des copies d'un lecteur.",
   },
 };
@@ -502,7 +504,11 @@ tr.click { cursor: pointer; } tr.click:hover td { background: color-mix(in srgb,
 .ftip { height: 108px; display: flex; align-items: flex-end; }
 .fcol .pill { white-space: normal; text-align: center; justify-content: center; line-height: 1.2; padding: 3px 7px; max-width: 100%; }
 .finger { font: inherit; width: 52px; border-radius: 26px 26px 12px 12px; cursor: pointer; display: flex;
-  align-items: flex-start; justify-content: center; padding-top: 10px; color: #fff; }
+  flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; padding: 8px 0 4px; overflow: hidden; color: #fff; }
+.finger svg { flex: none; }
+.fsrc { margin-top: auto; max-width: 100%; box-sizing: border-box; padding: 1px 2px; border-radius: 5px; background: rgba(255, 255, 255, .92); color: #1f2933;
+  font-size: 10px; font-weight: 500; line-height: 1.15; text-align: center; overflow: hidden; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .finger.free { background: transparent; border: 2px dashed var(--zk-muted); color: var(--zk-muted); font-size: 20px; }
 .finger.sel { outline: 3px solid #f59e0b; outline-offset: 3px; }
 tr.off td { color: var(--zk-muted); } tr.off td .pill { opacity: .45; }
@@ -1563,10 +1569,22 @@ class ZkAccessPanel extends HTMLElement {
       const offCat = f && (this.findPerson(s.person)?.categories_off || []).includes(f.digit);
       const style = `height:${FINGER_HEIGHT[key]}px;${f ? `background:${this.color(f.digit)}` : ""}${offCat ? ";opacity:.35" : ""}`;
       return `<div class="fcol"><div class="ftip"><button class="finger ${f ? "" : "free"} ${sel ? "sel" : ""}" data-act="finger" data-i="${i}" style="${style}"
-        aria-label="${esc(this.fingerName(i))}">${f ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 11v4"/><path d="M8 15v-3a4 4 0 0 1 8 0v4"/><path d="M5 14v-2a7 7 0 0 1 14 0v5"/></svg>` : "+"}</button></div>
+        aria-label="${esc(this.fingerName(i))}">${f ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 11v4"/><path d="M8 15v-3a4 4 0 0 1 8 0v4"/><path d="M5 14v-2a7 7 0 0 1 14 0v5"/></svg>${this.sourceBadge(f)}` : "+"}</button></div>
         <span class="fname">${this.t("finger_" + key)}</span>${f && !this.plain() ? this.catPill(f.digit, this.catName(f.digit)) : ""}${f ? this.dots(f.status) : ""}</div>`;
     }).join("");
     return `<div class="hand"><div class="fingers">${html}</div><b class="muted">${label}</b></div>`;
+  }
+
+  /** Badge on a finger: the reader it was enrolled on (nothing when not known). */
+  sourceBadge(f) {
+    const names = [...new Set((f.sources || []).map((x) => x.kind === "usb" ? "USB" : x.name).filter(Boolean))].join(", ");
+    return names ? `<span class="fsrc" title="${esc(`${this.t("enrolled_on")} : ${names}`)}">${esc(names)}</span>` : "";
+  }
+  /** "Enrolled on" line of the finger details, with the format when there are several. */
+  sourceText(f) {
+    const list = f.sources || [];
+    return list.map((x) => (x.kind === "usb" ? this.t("source_usb") : x.name || this.t("source_unknown"))
+      + (list.length > 1 ? ` (V${x.format})` : "")).join(", ");
   }
 
   /** Where a finger is, reader by reader. */
@@ -1586,6 +1604,7 @@ class ZkAccessPanel extends HTMLElement {
       detail = `<div class="detail" style="align-items:flex-start"><div style="flex:1 1 220px;display:flex;flex-direction:column;gap:6px">
           <b style="font-weight:500">${f.finger != null ? esc(this.fingerName(f.finger)) : this.t("finger_to_specify")}</b>
           <div class="muted">${this.t("formats")} : ${f.formats.map((v) => this.t("format_v", { v })).join(", ")}</div>
+          <div class="muted">${this.t("enrolled_on")} : ${esc(this.sourceText(f))}</div>
           <div class="list" style="margin-top:4px">${this.fingerReaders(f)}</div></div>
         <div style="display:flex;flex-direction:column;gap:10px">
         <label class="field">${this.t("on_hand")}<select data-act="finger-place" data-fid="${f.id}">

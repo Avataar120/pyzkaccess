@@ -33,6 +33,11 @@ NAME_MAX = 24
 ALGORITHMS = (10, 13)
 #: ``Privilege`` of a super administrator on a PUSH terminal (0 = user).
 PRIVILEGE_ADMIN = 14
+#: ``source`` of a finger enrolled on the USB reader of a PC (else ``kind`` is ``reader``).
+SOURCE_USB = "usb"
+SOURCE_READER = "reader"
+#: Tag (after 2 bytes) of the ZKFinger 10 templates made by the SDK of the USB readers.
+USB_V10_TAG = b"SR22"
 FINGERS = range(10)  # ZKTeco numbering: 0 = left little ... 4 = left thumb, 5 = right thumb ... 9 = right little
 
 DEFAULT_REFERENCE: dict[str, Any] = {
@@ -81,6 +86,16 @@ def check_code(code: str) -> str:
     if not code.isdigit() or not 1 <= len(code) <= 6:
         raise SafetyError("the keypad code must be 1 to 6 digits")
     return code
+
+
+def is_usb_template(algorithm: int, template: bytes) -> bool:
+    return algorithm == 10 and bytes(template[2:6]) == USB_V10_TAG
+
+
+def reader_source(entry_id: str, name: str) -> dict[str, Any]:
+    """``source`` of a finger enrolled on a reader. The name is kept for the day the reader
+    is removed from Home Assistant."""
+    return {"kind": SOURCE_READER, "device": entry_id, "name": name}
 
 
 class Reference:
@@ -258,11 +273,12 @@ class Reference:
         return next((f for f in self.person(num)["fingers"] if f.get("finger") == physical), None)
 
     def finger_add(self, num: int, digit: int, physical: Optional[int], algorithm: int, template: bytes,
-                   fid: Optional[int] = None) -> str:
+                   fid: Optional[int] = None, source: Optional[dict[str, Any]] = None) -> str:
         """Record the template of a finger for one algorithm. The same physical finger keeps
         one entry with a template per algorithm (enrolled on a V10 and a V13 reader).
         ``physical`` None: finger not known (kept from the readers of an older version,
-        written in slot ``fid``). Returns the finger entry id."""
+        written in slot ``fid``). ``source``: what the template was enrolled on (see
+        ``reader_source``), None when not known. Returns the finger entry id."""
         if self.category(digit) is None:
             raise SafetyError(f"category {digit} is not configured")
         if algorithm not in ALGORITHMS:
@@ -277,6 +293,12 @@ class Reference:
         else:
             entry["digit"] = int(digit)
         entry["templates"][str(algorithm)] = b64(template)
+        sources = entry.setdefault("sources", {})
+        sources.pop(str(algorithm), None)       # enrolled again: the previous source is gone
+        if source is None and is_usb_template(algorithm, template):
+            source = {"kind": SOURCE_USB}       # not told by the caller: the declared source always wins
+        if source is not None:
+            sources[str(algorithm)] = dict(source)
         self.touch()
         return entry["id"]
 
@@ -303,9 +325,28 @@ class Reference:
         f = self.finger(num, finger_id)
         if algorithm is not None:
             f["templates"].pop(str(algorithm), None)
+            f.get("sources", {}).pop(str(algorithm), None)
         if algorithm is None or not f["templates"]:
             p["fingers"].remove(f)
         self.touch()
+
+    @staticmethod
+    def finger_sources(f: dict[str, Any]) -> dict[str, Optional[dict[str, Any]]]:
+        """Algorithm -> what the template was enrolled on, None when not known (enrolled
+        before it was recorded)."""
+        sources = f.get("sources") or {}
+        return {algo: sources.get(algo) for algo in f["templates"]}
+
+    def record_usb_sources(self) -> int:
+        """Record the source of the fingers enrolled on a USB reader before sources were kept
+        (their templates carry a tag). Returns how many were recorded."""
+        n = 0
+        for p in self.persons.values():
+            for f in p["fingers"]:
+                if "10" not in (f.get("sources") or {}) and is_usb_template(10, unb64(f["templates"].get("10", ""))):
+                    f.setdefault("sources", {})["10"] = {"kind": SOURCE_USB}
+                    n += 1
+        return n
 
     def fingers_missing(self, algorithms: Iterable[int]) -> list[dict[str, Any]]:
         """Fingers that have no template for one of ``algorithms`` (the algorithms of the
@@ -355,7 +396,11 @@ class Reference:
         if q["kind"] == "finger":
             if physical is None:
                 raise SafetyError("choose the finger")
-            self.finger_add(num, digit, physical, int(q["algorithm"]), unb64(q["template"]))
+            algorithm, template = int(q["algorithm"]), unb64(q["template"])
+            # found on a reader: enrolled there, unless another software (ZKAccess) wrote it from a USB reader
+            known = q.get("device") and not is_usb_template(algorithm, template)
+            self.finger_add(num, digit, physical, algorithm, template,
+                            source=reader_source(q["device"], q["device_name"]) if known else None)
         elif q["kind"] == "card":
             self.card_set(num, digit, int(q["card"]), slot)
         elif q["kind"] == "code":

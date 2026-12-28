@@ -21,6 +21,7 @@ from .const import DOMAIN
 from .coordinator import signal_changed
 from .installation import SIGNAL_INSTALLATION, Installation, installation
 from .panel import async_rename_panel
+from .reference import SOURCE_USB
 
 P = f"{DOMAIN}/ref"
 FINGER = vol.All(int, vol.Range(0, 9))
@@ -197,7 +198,8 @@ def ws_finger_import(hass, connection, msg) -> None:
         data = _v10_template(msg["template"])
         if inst.ref.finger_at(msg["person"], msg["finger"]) is not None:
             raise HomeAssistantError("this finger is already enrolled: delete it first")
-        return {"finger_id": inst.ref.finger_add(msg["person"], msg["digit"], msg["finger"], 10, data)}
+        return {"finger_id": inst.ref.finger_add(msg["person"], msg["digit"], msg["finger"], 10, data,
+                                                source={"kind": SOURCE_USB})}
     _change(hass, connection, msg, run)
 
 

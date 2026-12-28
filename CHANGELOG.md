@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Panel: each fingerprint shows a badge with what it was enrolled on (the reader's name, or *USB*
+  for the USB reader of a PC), also written in its details. Recorded from this version on: for a
+  fingerprint enrolled before, only a USB reader is recognised (from its template), the others
+  show "unknown" in the details and no badge.
+
 ## 0.7.4 (2026-12-26)
 
 - **Administrators** (PUSH terminals, F34 Lite): an *Administrator* box per person, written with

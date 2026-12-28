@@ -138,6 +138,11 @@ async def test_enrollment_requested_from_ha_reaches_the_other_reader(hass, two_r
     assert coord.enrollment is None
     finger = inst.ref.finger_at(10, 2)
     assert finger is not None and "10" in finger["templates"]
+    # what it was enrolled on is recorded; the fingers known before have no source
+    assert finger["sources"]["10"]["device"] == a.entry_id
+    fingers = {f["finger"]: f for f in inst.view()["persons"][0]["fingers"]}
+    assert fingers[2]["sources"] == [{"format": 10, "kind": "reader", "name": coord.reader_name()}]
+    assert fingers[6]["sources"] == [{"format": 10, "kind": None, "name": None}]
     assert inst.ref.data["quarantine"] == []                     # requested: not to assign
     await inst.async_pass(a.entry_id)
     await inst.async_pass(f34.entry_id)
@@ -382,6 +387,7 @@ async def test_finger_enrolled_on_a_usb_reader_reaches_every_reader(hass, two_re
     state = await call("state")
     f = next(f for f in state["persons"][0]["fingers"] if f["id"] == r["finger_id"])
     assert f["finger"] == 2
+    assert [s["kind"] for s in f["sources"]] == ["usb"]
     await inst.async_pass(a.entry_id)
     await inst.async_pass(f34.entry_id)
     assert usb in [bytes(t["Template"]) for t in emu.state.data["templatev10"] if t["Pin"] == 100]
