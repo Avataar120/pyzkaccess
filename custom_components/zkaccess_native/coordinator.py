@@ -224,10 +224,10 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, AuxMixin, DataU
             # "disappeared" notification, not shown in the panel.
             raw = {k: [r for r in rows if r.get("Pin") != enr["temp"]] for k, rows in raw.items()}
         enrolled = None
-        if enr:
+        if enr and enr.get("state") != "preparing":
             if enr.get("temp") is not None:
                 enrolled = self._push_enroll_step(enr)
-            elif enr.get("state") != "preparing":
+            else:
                 enrolled = self.manager.enroll_check(enr["user_id"], enr["baseline"])
         return records, raw, enrolled
 
@@ -529,11 +529,13 @@ class ZKCoordinator(IdentifyMixin, PhoneMixin, MaintenanceMixin, AuxMixin, DataU
         elif enr.get("error"):
             enr["state"] = "error"
             self.enrollment = None
+            self.installation.release_finger(self, enr)
             self._snapshot_at = None
             async_dispatcher_send(self.hass, signal_changed(self.config_entry.entry_id), {"enroll": enr})
         elif time.monotonic() - enr["started"] > ENROLL_TIMEOUT_SECONDS:
             enr["state"] = "timeout"
             self.enrollment = None
+            self.installation.release_finger(self, enr)
             async_dispatcher_send(self.hass, signal_changed(self.config_entry.entry_id), {"enroll": enr})
 
     def _enrich(self, ev: AccessEvent) -> dict[str, Any]:

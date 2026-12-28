@@ -396,6 +396,201 @@ async def test_finger_enrolled_on_a_usb_reader_reaches_every_reader(hass, two_re
     assert set(f["status"].values()) == {"ok"}
 
 
+async def test_finger_replaced_from_a_usb_reader(hass, two_readers, hass_ws_client):
+    """Replace: same finger, new template on every reader; the old one is gone. Only the
+    fingerprint the user saw is replaced."""
+    import base64
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    call = _ws_caller(await hass_ws_client(hass))
+    await call("reader/align", entry_id=f34.entry_id)
+    usb = b"J\xd9SR22" + bytes(range(256)) * 3
+    b64 = base64.b64encode(usb).decode()
+    old = next(f for f in (await call("state"))["persons"][0]["fingers"] if f["finger"] == 6)
+    for finger, replace in ((6, "unknown"), (2, old["id"]), (7, old["id"])):
+        err = await call("finger/import", ok=False, person=10, digit=0, finger=finger, template=b64, replace=replace)
+        assert "no longer" in err["message"]
+    r = await call("finger/import", person=10, digit=0, finger=6, template=b64, replace=old["id"])
+    assert r["finger_id"] == old["id"]
+    new = next(f for f in (await call("state"))["persons"][0]["fingers"] if f["finger"] == 6)
+    assert new["rev"] != old["rev"] and [s["kind"] for s in new["sources"]] == ["usb"]
+    await inst.async_pass(a.entry_id)
+    await inst.async_pass(f34.entry_id)
+    assert {t["FingerID"]: bytes(t["Template"]) for t in emu.state.data["templatev10"] if t["Pin"] == 100} \
+        == {6: usb, 7: b"middle"}
+    on_f34 = {t["fingerid"]: t.get("tmp") or t.get("template") for t in term.tables["templatev10"] if t["pin"] == "100"}
+    assert on_f34 == {"6": b64, "7": base64.b64encode(b"middle").decode()}
+
+
+async def _start_replace(hass, inst, entry, ws, **kw):
+    """Start a replacement of Cedric's right index and wait until the reader is ready."""
+    data = {"person": 10, "digit": 0, "physical": 6, "replace": inst.ref.finger_at(10, 6)["id"], **kw}
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/enroll/start", "entry_id": entry.entry_id, **data})
+    msg = await ws.receive_json()
+    if msg["success"]:
+        assert msg["result"]["state"] == "preparing"
+        await _until(hass, lambda: (entry.runtime_data.enrollment or {}).get("state") != "preparing")
+    return msg
+
+
+async def _until(hass, done, refresh=None):
+    for _ in range(100):
+        if refresh:
+            await refresh.async_refresh()
+        await hass.async_block_till_done()
+        if done():
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("not reached")
+
+
+def _on_ma500(emu):
+    return {t["FingerID"]: bytes(t["Template"]) for t in emu.state.data["templatev10"] if t["Pin"] == 100}
+
+
+def _on_f34(term):
+    import base64
+    return {t["fingerid"]: base64.b64decode(t.get("tmp") or t.get("template"))
+            for t in term.tables["templatev10"] if t["pin"] == "100"}
+
+
+async def test_finger_replaced_on_the_keypad(hass, two_readers, hass_ws_client):
+    """A reader refuses a finger it knows: the old template is off the reader used before
+    the instructions show, the other reader and the reference keep it until the new one."""
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    await inst.async_pass(f34.entry_id, align=True)
+    old = dict(inst.ref.finger_at(10, 6), templates=dict(inst.ref.finger_at(10, 6)["templates"]))
+    assert (await _start_replace(hass, inst, a, await hass_ws_client(hass)))["success"]
+    coord = a.runtime_data
+    assert coord.enrollment["state"] == "waiting" and coord.enrollment["baseline"] == [7]
+    assert _on_ma500(emu) == {7: b"middle"}
+    assert inst.ref.finger_at(10, 6)["templates"] == old["templates"]
+    assert _on_f34(term) == {"6": b"index", "7": b"middle"}
+    assert await inst.async_pass(a.entry_id) is None          # not put back while it is enrolled
+    assert _on_ma500(emu) == {7: b"middle"}
+    emu.state.data["templatev10"].append(_tpl(100, 0, b"new-index", 1))
+    await _until(hass, lambda: coord.enrollment is None and not coord.enrollment_collecting, coord)
+    finger = inst.ref.finger_at(10, 6)
+    assert finger["id"] == old["id"] and finger["rev"] != old.get("rev", 0)
+    await inst.async_pass(a.entry_id)
+    await inst.async_pass(f34.entry_id)
+    assert _on_ma500(emu) == {6: b"new-index", 7: b"middle"}
+    assert _on_f34(term) == {"6": b"new-index", "7": b"middle"}
+    assert inst.ref.data["quarantine"] == [] and inst.reader_state(coord)["state"] == engine.ALIGNED
+
+
+async def test_finger_replaced_on_the_push_terminal(hass, two_readers, hass_ws_client):
+    import base64
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    await inst.async_pass(f34.entry_id, align=True)
+    assert (await _start_replace(hass, inst, f34, await hass_ws_client(hass)))["success"]
+    coord = f34.runtime_data
+    assert coord.enrollment["state"] == "waiting"
+    assert _on_f34(term) == {"7": b"middle"} and _on_ma500(emu) == {6: b"index", 7: b"middle"}
+    term.enroll(coord.enrollment["temp"], 0, template=base64.b64encode(b"new-index").decode())
+    await _until(hass, lambda: coord.enrollment is None and not coord.enrollment_collecting, coord)
+    await inst.async_pass(a.entry_id)
+    await inst.async_pass(f34.entry_id)
+    assert _on_f34(term) == {"6": b"new-index", "7": b"middle"}
+    assert _on_ma500(emu) == {6: b"new-index", 7: b"middle"}
+    assert inst.ref.data["quarantine"] == [] and inst.reader_state(coord)["state"] == engine.ALIGNED
+
+
+@pytest.mark.parametrize("reader", ["ma500", "f34"])
+@pytest.mark.parametrize("how", ["cancel", "timeout", "restart"])
+async def test_interrupted_replacement_puts_the_finger_back(hass, two_readers, hass_ws_client, reader, how):
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    await inst.async_pass(f34.entry_id, align=True)
+    entry = a if reader == "ma500" else f34
+    ws = await hass_ws_client(hass)
+    held = lambda: (6 if reader == "ma500" else "6") not in (_on_ma500(emu) if reader == "ma500" else _on_f34(term))  # noqa: E731
+    assert (await _start_replace(hass, inst, entry, ws))["success"]
+    assert held()
+    coord = entry.runtime_data
+    if how == "cancel":
+        await ws.send_json({"id": 2, "type": f"{DOMAIN}/enroll/cancel", "entry_id": entry.entry_id})
+        assert (await ws.receive_json())["success"]
+    elif how == "timeout":
+        coord.enrollment["started"] -= 10000
+        await coord.async_refresh()
+    else:
+        assert await hass.config_entries.async_reload(entry.entry_id)
+    # put back by itself: no pass is asked for here
+    await _until(hass, lambda: not held())
+    await _until(hass, lambda: not inst._locks[entry.entry_id].locked())
+    assert _on_ma500(emu) == {6: b"index", 7: b"middle"} and _on_f34(term) == {"6": b"index", "7": b"middle"}
+    assert inst.reader_state(entry.runtime_data)["state"] == engine.ALIGNED
+    assert inst.ref.data["quarantine"] == []
+
+
+async def test_replacement_refused_or_failed_leaves_the_finger(hass, two_readers, hass_ws_client, monkeypatch):
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    ws = await hass_ws_client(hass)
+    err = await _start_replace(hass, inst, f34, ws)                       # not aligned yet
+    assert not err["success"] and "isolated" in err["error"]["message"]
+    await ws.send_json({"id": 2, "type": f"{DOMAIN}/enroll/start", "entry_id": a.entry_id, "person": 10,
+                        "digit": 0, "physical": 7, "replace": inst.ref.finger_at(10, 6)["id"]})
+    err = await ws.receive_json()
+    assert not err["success"] and "no longer" in err["error"]["message"]
+    # the reader fails while the finger is being removed: reported, then everything is put back
+    coord = a.runtime_data
+    real = coord.client.save_template
+    monkeypatch.setattr(coord.client, "save_template", lambda *_a: (_ for _ in ()).throw(ConnectionError("frozen")))
+    await ws.send_json({"id": 3, "type": f"{DOMAIN}/enroll/start", "entry_id": a.entry_id, "person": 10,
+                        "digit": 0, "physical": 6, "replace": inst.ref.finger_at(10, 6)["id"]})
+    assert (await ws.receive_json())["success"]
+    await _until(hass, lambda: coord.enrollment is None)
+    monkeypatch.setattr(coord.client, "save_template", real)
+    await inst.async_pass(a.entry_id)
+    assert _on_ma500(emu) == {6: b"index", 7: b"middle"}
+    assert inst.reader_state(coord)["state"] == engine.ALIGNED and inst.ref.data["quarantine"] == []
+
+
+async def test_replacing_an_administrators_finger_leaves_a_way_into_the_menu(hass, two_readers, hass_ws_client):
+    """The terminal's menu asks for an administrator and commands are refused once it is open:
+    the page is told what else opens it, and the last credential is never taken off."""
+    a, f34, term, emu = two_readers
+    inst = installation(hass)
+    await _settle(hass, inst, [a, f34])
+    await inst.async_pass(f34.entry_id, align=True)
+    ws = await hass_ws_client(hass)
+    coord = f34.runtime_data
+    held = inst.ref.finger_at(10, 6)["id"]
+    assert inst.menu_access(coord, held) is None            # not an administrator
+    inst.ref.person_admin(10, True)
+    await inst.async_pass(f34.entry_id)
+    assert inst.menu_access(a.runtime_data, held) is None   # MA500: admin code, no roles
+    person = inst.ref.person(10)
+    person["cards"], person["codes"] = {}, {}
+    msg = await _start_replace(hass, inst, f34, ws)
+    name = person["name"]
+    assert msg["result"]["menu"] == [{"person": 10, "name": name, "kind": "finger", "finger": 7}]
+    assert _on_f34(term) == {"7": b"middle"}
+    await ws.send_json({"id": 2, "type": f"{DOMAIN}/enroll/cancel", "entry_id": f34.entry_id})
+    assert (await ws.receive_json())["success"]
+    await _until(hass, lambda: "6" in _on_f34(term) and not inst._locks[f34.entry_id].locked())
+    # nothing else opens the menu: refused, nothing removed
+    person["fingers"] = [f for f in person["fingers"] if f["finger"] == 6]
+    await inst.async_pass(f34.entry_id)
+    await ws.send_json({"id": 3, "type": f"{DOMAIN}/enroll/start", "entry_id": f34.entry_id, "person": 10,
+                        "digit": 0, "physical": 6, "replace": held})
+    err = await ws.receive_json()
+    assert not err["success"] and "only credential" in err["error"]["message"]
+    assert coord.enrollment is None and _on_f34(term) == {"6": b"index"}
+    # a code is another way in
+    person["codes"] = {"0": "1234"}
+    assert inst.menu_access(coord, held) == [{"person": 10, "name": name, "kind": "code"}]
+
+
 async def test_finger_import_is_admin_only(hass, two_readers, hass_ws_client, hass_read_only_access_token):
     ws = await hass_ws_client(hass, hass_read_only_access_token)
     await ws.send_json({"id": 1, "type": f"{DOMAIN}/ref/finger/import", "person": 10, "digit": 0, "finger": 2,

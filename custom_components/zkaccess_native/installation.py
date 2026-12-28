@@ -328,12 +328,58 @@ class Installation:
                 self._activity.pop(entry_id, None)
                 async_dispatcher_send(self.hass, SIGNAL_INSTALLATION)
 
-    async def _async_pass(self, coord: "ZKCoordinator", align: bool,
-                          import_unknown: bool = True) -> Optional[engine.Result]:
+    def menu_access(self, coord: "ZKCoordinator", finger_id: str) -> Optional[list[dict[str, Any]]]:
+        """What still opens the menu of a terminal once ``finger_id`` is taken off it: the other
+        credentials of its administrators. ``None`` when it does not matter: the reader has no
+        roles, or this fingerprint is not an administrator's."""
+        desired = self.ref.desired(algorithm(coord), coord.manager.door_mask, has_roles(coord))
+        admins = {uid for uid, u in desired["users"].items() if u.get("Privilege")}
+        uid, _fid = desired["placement"].get(finger_id, (None, None))
+        if uid not in admins:
+            return None
+        found: list[dict[str, Any]] = []
+        for num, p in self.ref.persons.items():
+            who = {"person": int(num), "name": p["name"]}
+            for f in p["fingers"]:
+                if f["id"] != finger_id and desired["placement"].get(f["id"], (None,))[0] in admins:
+                    found.append({**who, "kind": "finger", "finger": f.get("finger")})
+            users = [desired["users"][u] for u in admins if self.ref.owner(u)[0] == int(num)]
+            found += [{**who, "kind": kind} for kind, field in (("card", "CardNo"), ("code", "Password"))
+                      if any(u[field] for u in users)]
+        return found
+
+    async def async_hold_finger(self, coord: "ZKCoordinator", finger_id: str) -> None:
+        """Take one fingerprint off a reader while it is enrolled again there: the readers
+        refuse a finger they already know. Nothing to undo: the template stays in the
+        reference (saved to disk first), so any later pass puts it back (enrollment
+        cancelled, timed out or failed, Home Assistant restarted) or writes the new one."""
+        entry_id = coord.config_entry.entry_id
+        await self.async_save_now()
+        async with self._locks.setdefault(entry_id, asyncio.Lock()):
+            if coord.manager.journal.exists():
+                raise engine_busy("fingerprint operation not settled")
+            result = await self._async_pass(coord, False, hold=finger_id)
+        # Tried again as long as the enrollment runs: the first pass after it, however it ends.
+        self.schedule(entry_id, RETRY_DELAY)
+        if result is None or result.state != engine.ALIGNED:
+            error = (self.last.get(entry_id) or {}).get("error") or "reader isolated"
+            raise engine_busy(f"the current fingerprint could not be removed from the reader: {error}")
+
+    @callback
+    def release_finger(self, coord: "ZKCoordinator", enr: Optional[dict[str, Any]]) -> None:
+        """An enrollment ended without a new fingerprint: put back the one taken off, now."""
+        if enr and enr.get("held") and coord.config_entry.entry_id in self.readers:
+            self.schedule(coord.config_entry.entry_id, 0, "sync")
+
+    async def _async_pass(self, coord: "ZKCoordinator", align: bool, import_unknown: bool = True,
+                          hold: Optional[str] = None) -> Optional[engine.Result]:
+        """``hold``: a fingerprint this pass leaves off the reader (see ``async_hold_finger``)."""
         entry_id = coord.config_entry.entry_id
         store = coord.store
         state = store.data.setdefault("sync_state", {})
         desired = self.ref.desired(algorithm(coord), coord.manager.door_mask, has_roles(coord))
+        if hold in desired["placement"]:
+            del desired["templates"][desired["placement"].pop(hold)]
         hass = self.hass
 
         def persist() -> None:
@@ -625,7 +671,7 @@ class Installation:
                         k = engine.tkey(pin, fid)
                         status[eid] = self._status(v, v["want"]["templates"].get(k) == v["have_t"].get(k))
                 fingers.append({"id": f["id"], "digit": f["digit"], "finger": f.get("finger"), "fid": f.get("fid"),
-                                "formats": sorted(int(a) for a in f["templates"]),
+                                "rev": f.get("rev", 0), "formats": sorted(int(a) for a in f["templates"]),
                                 "sources": self._sources_view(f), "status": status, "at": at})
             persons.append({"num": num, "name": p["name"], "ha_person": p.get("ha_person"),
                             "enabled": p.get("enabled", True), "admin": bool(p.get("admin")),

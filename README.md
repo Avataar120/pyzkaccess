@@ -505,7 +505,7 @@ Disabling a person also disables their phones; each phone can also be disabled o
 
 | Tab | What you can do |
 |---|---|
-| **People** | list, search, create; per person: a two-hand view of enrolled fingers with their category, move a finger to another category or another finger, delete it (in one format or all); cards and codes per category; paired phones; enable / disable all access; switch each category on or off for that person (*Active* column: the readers refuse its credentials and Home Assistant sees them as denied); link to a Home Assistant person; *Administrator* (PUSH terminals only, see below); delete. Every finger, card and code shows a dot per reader: held, being written, missing in that reader's fingerprint format. |
+| **People** | list, search, create; per person: a two-hand view of enrolled fingers with their category, move a finger to another category or another finger, replace it, delete it (in one format or all); cards and codes per category; paired phones; enable / disable all access; switch each category on or off for that person (*Active* column: the readers refuse its credentials and Home Assistant sees them as denied); link to a Home Assistant person; *Administrator* (PUSH terminals only, see below); delete. Every finger, card and code shows a dot per reader: held, being written, missing in that reader's fingerprint format. |
 | **To assign** | credentials added on a reader without a request from Home Assistant (a user, card, code or finger enrolled at the keypad): taken off the reader and kept here, fingerprint template included, to be given to a person and category (then written to every reader) or deleted |
 | **Activity** | live log with names, reader, category, method (fingerprint, card, code, remote) and second presentations; filters; unknown cards can be assigned in one click |
 | **Devices** | every reader with its state (aligned / isolated / new, online, fingerprint format) and an *Align* button; per reader: door (open / hold open / close, door settings written to the device, clock, cancel alarm), backups (download / restore / import), response time, polling interval, maintenance |
@@ -529,6 +529,16 @@ menu is `3` (backup fingerprint, adds a finger to an existing user); menu `1` (a
 refuses an existing UserID. A UserID can hold several fingers: enroll them one after the
 other with menu `3`. With several readers, the page first asks which reader to enroll on; the
 new fingerprint is then written to every reader that uses the same fingerprint format.
+
+To enroll a finger again, click it, then *Replace fingerprint*: same steps. A reader
+refuses a finger it already knows, so the current fingerprint is first taken off the reader used
+(the other readers keep it, and so does Home Assistant): wait for the page to say so before opening
+the reader's menu. If the enrollment is cancelled, times out (5 minutes), fails, or Home Assistant
+restarts meanwhile, it is put back. When it is the fingerprint of an administrator of a PUSH
+terminal, the page lists what else opens the menu (another finger, a card, a code of an
+administrator); if nothing does, the replacement is refused: enroll another finger of that person
+first, or use a USB reader. With a USB reader, nothing is removed beforehand. Only the format of the chosen reader is
+replaced (a finger known in ZKFinger V10 and V13 keeps the other one).
 
 On a **PUSH terminal** (F34 Lite...), the steps are the terminal's own: *Menu > User Mgt. >
 New User*, UserID **1**, *Fingerprint*. The terminal uploads the new template by itself about
@@ -593,7 +603,7 @@ is kept next to the backups, readable by Home Assistant only, and removed once s
 Fingerprints or UserIDs that disappear from a reader without an operation of Home
 Assistant (keypad, other software, device fault) isolate that reader (see below).
 
-**Learning a card.** Click *Learn a card* and present the card: the device reports it as
+**Learning a card.** Click *Learn a card* on a person (in the list or on their page) and present the card: the device reports it as
 unknown, the page shows its number and writes it to the chosen person and category.
 
 **Several readers: Home Assistant is the source of truth.** Home Assistant keeps the list

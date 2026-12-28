@@ -272,6 +272,13 @@ class Reference:
     def finger_at(self, num: int, physical: int) -> Optional[dict[str, Any]]:
         return next((f for f in self.person(num)["fingers"] if f.get("finger") == physical), None)
 
+    def finger_to_replace(self, num: int, physical: Optional[int], finger_id: str) -> dict[str, Any]:
+        """The fingerprint the user asked to replace, if it is still the one of that finger."""
+        f = self.finger_at(num, physical) if physical is not None else None
+        if f is None or f["id"] != finger_id:
+            raise SafetyError("the fingerprint to replace is no longer on this finger")
+        return f
+
     def finger_add(self, num: int, digit: int, physical: Optional[int], algorithm: int, template: bytes,
                    fid: Optional[int] = None, source: Optional[dict[str, Any]] = None) -> str:
         """Record the template of a finger for one algorithm. The same physical finger keeps
@@ -293,6 +300,8 @@ class Reference:
         else:
             entry["digit"] = int(digit)
         entry["templates"][str(algorithm)] = b64(template)
+        # tells the panel that a replaced finger is the new one (same entry, same finger)
+        entry["rev"] = entry.get("rev", 0) + 1
         sources = entry.setdefault("sources", {})
         sources.pop(str(algorithm), None)       # enrolled again: the previous source is gone
         if source is None and is_usb_template(algorithm, template):

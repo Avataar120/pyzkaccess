@@ -188,16 +188,20 @@ def _v10_template(text: str) -> bytes:
 
 @websocket_api.websocket_command({vol.Required("type"): f"{P}/finger/import", vol.Required("person"): int,
                                   vol.Required("digit"): DIGIT, vol.Required("finger"): FINGER,
-                                  vol.Required("template"): vol.All(str, vol.Length(max=8192))})
+                                  vol.Required("template"): vol.All(str, vol.Length(max=8192)),
+                                  vol.Optional("replace"): str})
 @websocket_api.require_admin
 @callback
 def ws_finger_import(hass, connection, msg) -> None:
     """A finger enrolled outside the readers (USB reader of the PC, via zkenroll-agent): its
-    ZKFinger 10 template is recorded, then written to every V10 reader."""
+    ZKFinger 10 template is recorded, then written to every V10 reader. ``replace``: id of
+    the fingerprint of this finger it takes the place of (otherwise the finger must be free)."""
     def run(inst: Installation) -> dict[str, Any]:
         data = _v10_template(msg["template"])
-        if inst.ref.finger_at(msg["person"], msg["finger"]) is not None:
-            raise HomeAssistantError("this finger is already enrolled: delete it first")
+        if "replace" in msg:
+            inst.ref.finger_to_replace(msg["person"], msg["finger"], msg["replace"])
+        elif inst.ref.finger_at(msg["person"], msg["finger"]) is not None:
+            raise HomeAssistantError("this finger is already enrolled: replace it or delete it first")
         return {"finger_id": inst.ref.finger_add(msg["person"], msg["digit"], msg["finger"], 10, data,
                                                 source={"kind": SOURCE_USB})}
     _change(hass, connection, msg, run)

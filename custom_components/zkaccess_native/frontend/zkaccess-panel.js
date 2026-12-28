@@ -39,7 +39,15 @@ const I18N = {
     unassigned_help: "UserIDs stored in the device that don't follow the “person + category” numbering (e.g. created on the keypad).",
     assign: "Assign to a person…", delete: "Delete", cancel: "Cancel", save: "Save", done: "Done", close: "Close",
     back: "← People", access_enabled: "Access enabled", admin: "Admin", admin_of: "Administrator ({r})", admin_help: "May open the menu of these readers with any of their fingerprints, cards or codes", fingerprints_title: "Fingerprints",
-    fingers_help: "Each enrolled finger belongs to a category. Click a free finger to enroll it, or an enrolled finger to change its category or delete it.",
+    fingers_help: "Each enrolled finger belongs to a category. Click a free finger to enroll it, or an enrolled finger to change its category, replace it or delete it.",
+    replace_fingerprint: "Replace fingerprint",
+    replace_help: "The current fingerprint keeps working until the new one is saved.",
+    replace_help_reader: "A reader refuses a finger it already knows: the current fingerprint is first removed from this reader, and put back if the enrollment does not go to its end.",
+    replace_preparing: "Removing the current fingerprint from the reader… Wait before opening its menu.",
+    replace_menu: "This fingerprint opens the terminal's menu and is removed from it meanwhile. To open the menu, use instead: {l}.",
+    menu_card: "card", menu_code: "keypad code",
+    replace_restored: "The previous fingerprint is being put back on the reader.",
+    replace_formats: "Only the format of the chosen reader is replaced: the fingerprint in another format (ZKFinger V10 / V13) stays as it is.",
     left_hand: "Left hand", right_hand: "Right hand",
     finger_little: "Little", finger_ring: "Ring", finger_middle: "Middle", finger_index: "Index", finger_thumb: "Thumb",
     left: "Left", right: "Right", finger_full: "{side} {finger}", category: "Category", delete_fingerprint: "Delete fingerprint",
@@ -236,7 +244,15 @@ const I18N = {
     unassigned_help: "UserID présents dans le lecteur qui ne suivent pas la numérotation « personne + catégorie » (ex. créés au clavier).",
     assign: "Rattacher à une personne…", delete: "Supprimer", cancel: "Annuler", save: "Enregistrer", done: "Terminer", close: "Fermer",
     back: "← Personnes", access_enabled: "Accès actif", admin: "Admin", admin_of: "Administrateur ({r})", admin_help: "Peut ouvrir le menu de ces lecteurs avec n'importe lequel de ses doigts, cartes ou codes", fingerprints_title: "Empreintes",
-    fingers_help: "Chaque doigt enregistré appartient à une catégorie. Cliquez sur un doigt libre pour l'enregistrer, ou sur un doigt enregistré pour changer sa catégorie ou le supprimer.",
+    fingers_help: "Chaque doigt enregistré appartient à une catégorie. Cliquez sur un doigt libre pour l'enregistrer, ou sur un doigt enregistré pour changer sa catégorie, remplacer son empreinte ou le supprimer.",
+    replace_fingerprint: "Remplacer l'empreinte",
+    replace_help: "L'empreinte actuelle reste valable jusqu'à l'enregistrement de la nouvelle.",
+    replace_help_reader: "Un lecteur refuse un doigt qu'il connaît déjà : l'empreinte actuelle est d'abord retirée de ce lecteur, puis remise si l'enregistrement ne va pas au bout.",
+    replace_preparing: "Retrait de l'empreinte actuelle du lecteur… Attendez avant d'ouvrir son menu.",
+    replace_menu: "Cette empreinte ouvre le menu du terminal et en est retirée pendant l'opération. Pour ouvrir le menu, utilisez à la place : {l}.",
+    menu_card: "carte", menu_code: "code clavier",
+    replace_restored: "L'ancienne empreinte est en cours de remise sur le lecteur.",
+    replace_formats: "Seul le format du lecteur choisi est remplacé : l'empreinte dans un autre format (ZKFinger V10 / V13) reste telle quelle.",
     left_hand: "Main gauche", right_hand: "Main droite",
     finger_little: "Auriculaire", finger_ring: "Annulaire", finger_middle: "Majeur", finger_index: "Index", finger_thumb: "Pouce",
     left: "gauche", right: "droit", finger_full: "{finger} {side}", category: "Catégorie", delete_fingerprint: "Supprimer l'empreinte",
@@ -790,6 +806,11 @@ class ZkAccessPanel extends HTMLElement {
         else { s.finger = null; this.openEnroll(i); }
         break;
       }
+      case "finger-replace": {
+        const f = this.fingersOf(this.findPerson(s.person)).find((x) => x.id === d.fid);
+        if (f && f.finger != null) this.openEnroll(f.finger, f);
+        break;
+      }
       case "finger-sel": s.finger = { id: d.fid, physical: null }; break;
       case "finger-cat": {
         await this.rcall("finger/update", { person: s.person, finger_id: s.finger.id, digit: Number(el.value) }); await this.refresh(); return;
@@ -817,17 +838,21 @@ class ZkAccessPanel extends HTMLElement {
           if (!this.agentUsable(m.agent)) { this.toast(this.t("usb_not_ready"), true); return; }
           clearTimeout(m.probeTimer); await this.usbStart(m); break;
         }
-        const r = await this.call("enroll/start", { entry_id: m.entry, person: m.person, digit: m.digit, physical: m.physical });
-        m.user_id = r.user_id; m.temp = r.temp ?? null; m.step = "wait"; m.preparing = r.state === "preparing"; break;
+        const r = await this.call("enroll/start", { entry_id: m.entry, person: m.person, digit: m.digit, physical: m.physical,
+          ...(m.replace ? { replace: m.replace.id } : {}) });
+        m.user_id = r.user_id; m.temp = r.temp ?? null; m.menu = r.menu ?? null; m.step = "wait"; m.preparing = r.state === "preparing"; break;
       }
       case "usb-launch": this.launchAgent("start"); return;
       case "usb-pair": this.launchAgent("pair", `?origin=${encodeURIComponent(location.origin)}`); return;
       case "usb-retry": Object.assign(s.modal, { step: "choose", usb: null, usbMode: false, error: null }); this.probeAgent(s.modal); break;
       case "enroll-cancel":
-        if (s.modal?.step === "wait") await this.ws("enroll/cancel", { entry_id: s.modal.entry }).catch(() => {});
+        if (s.modal?.step === "wait") {
+          await this.ws("enroll/cancel", { entry_id: s.modal.entry }).catch(() => {});
+          if (this.heldOnReader(s.modal)) this.toast(this.t("replace_restored"));
+        }
         if (s.modal?.step === "usb") { this.usbStop(); await this.agent("/enroll/cancel", "POST").catch(() => {}); }
         s.modal = null; await this.refresh(); return;
-      case "learn-card": s.modal = { kind: "card", person: d.p ? Number(d.p) : (s.person ?? this.persons()[0]?.num ?? null),
+      case "learn-card": s.modal = { kind: "card", fixed: !!d.p, person: d.p ? Number(d.p) : (s.person ?? this.persons()[0]?.num ?? null),
         digit: Number(d.d ?? 0), slot: d.s ?? "auto", card: d.card ? Number(d.card) : null, cardInput: d.card || "" }; break;
       case "card-save": {
         // The typed number wins; otherwise the card presented on a reader.
@@ -988,7 +1013,8 @@ class ZkAccessPanel extends HTMLElement {
 
   identifyActive(m) { return ["starting", "waiting", "unknown", "isolating", "again", "notyet", "other", "restoring"].includes(m?.id?.state); }
 
-  openEnroll(physical) {
+  /** ``old``: the fingerprint of this finger to replace; it stays until the new one is saved. */
+  openEnroll(physical, old = null) {
     // The reader used last time is chosen again (the USB reader of the PC included): the
     // agent is only looked for once the USB reader is chosen (no local network request,
     // nor browser prompt, for the other readers).
@@ -996,8 +1022,35 @@ class ZkAccessPanel extends HTMLElement {
     const last = localStorage.getItem(LAST_READER);
     const reader = last === "usb" || this.readers().some((r) => r.entry_id === last && usable(r)) ? last
       : this.readers().find(usable)?.entry_id || "usb";
-    this._s.modal = { kind: "enroll", person: this._s.person, physical, step: "choose", reader, cat: "0" };
+    this._s.modal = { kind: "enroll", person: this._s.person, physical, step: "choose", reader, cat: String(old?.digit ?? 0),
+      replace: old ? { id: old.id, rev: old.rev, formats: old.formats } : null };
     if (reader === "usb") this.probeAgent(this._s.modal);
+  }
+
+  /** The fingerprint to replace was in the format of the reader: taken off it for the enrollment. */
+  heldOnReader(m) {
+    const algo = this.readers().find((r) => r.entry_id === m.reader)?.algorithm;
+    return !!m.replace && m.replace.formats.includes(algo);
+  }
+
+  /** Administrator's fingerprint taken off the terminal: what else opens its menu. */
+  menuAccess(m) {
+    if (!m.menu || m.step !== "wait") return "";
+    const by = new Map();
+    for (const c of m.menu) {
+      const what = c.kind === "card" ? this.t("menu_card") : c.kind === "code" ? this.t("menu_code")
+        : c.finger == null ? this.t("finger_to_specify") : this.fingerName(c.finger);
+      by.set(c.person, { name: c.name, list: [...(by.get(c.person)?.list || []), what] });
+    }
+    const l = [...by].map(([num, c]) => `<b>${esc(c.list.join(", "))}</b>${num === m.person ? "" : ` (${esc(c.name || this.t("person_no", { n: num }))})`}`).join(" ; ");
+    return `<div class="detail" style="margin:0"><div>${this.t("replace_menu", { l })}</div></div>`;
+  }
+
+  /** The fingerprint just enrolled, once the reference holds it (not the one it replaces). */
+  enrolledFinger(m) {
+    if (!["spread", "done"].includes(m.step)) return null;
+    const f = this.fingersOf(this.findPerson(m.person)).find((x) => x.finger === m.physical);
+    return f && !(m.replace && f.id === m.replace.id && f.rev === m.replace.rev) ? f : null;
   }
 
   /** A reader or category picked in the enrollment window: kept across re-renders. */
@@ -1118,7 +1171,8 @@ class ZkAccessPanel extends HTMLElement {
   async usbImport(m, j) {
     m.step = "usb_saving"; this.render();
     try {
-      await this.rcall("finger/import", { person: m.person, digit: m.digit, finger: m.physical, template: j.template });
+      await this.rcall("finger/import", { person: m.person, digit: m.digit, finger: m.physical, template: j.template,
+        ...(m.replace ? { replace: m.replace.id } : {}) });
     } catch (e) {
       m.step = "error"; m.error = e.message || e.code || String(e); return;
     } finally {
@@ -1372,7 +1426,11 @@ class ZkAccessPanel extends HTMLElement {
     const root = this.shadowRoot;
     root.querySelectorAll("[data-act]").forEach((el) => {
       const ev = el.tagName === "SELECT" || el.type === "checkbox" ? "change" : "click";
-      el.addEventListener(ev, (e) => { if (ev === "click") e.preventDefault(); this.act(el.dataset.act, el).catch(() => {}); });
+      el.addEventListener(ev, (e) => {
+        // A button inside a clickable row acts alone: the row is not opened as well.
+        if (ev === "click") { e.preventDefault(); e.stopPropagation(); }
+        this.act(el.dataset.act, el).catch(() => {});
+      });
     });
     root.querySelectorAll("input[name=reader], input[name=cat]").forEach((el) =>
       el.addEventListener("change", () => this.pickEnroll(el.name, el.value)));
@@ -1469,10 +1527,11 @@ class ZkAccessPanel extends HTMLElement {
       const card = p.categories.reduce((n, c) => n + this.cardCount(c), 0), code = p.categories.some((c) => c.has_code);
       const unplaced = p.fingers.some((f) => f.finger == null);
       return `<tr class="click" data-act="open-person" data-p="${p.num}">
-        <td><div class="row"><span class="avatar" style="background:${this.color(p.num)}">${esc((p.name || "?")[0].toUpperCase())}</span>
+        <td><div class="row" style="flex-wrap:nowrap"><span class="avatar" style="background:${this.color(p.num)}">${esc((p.name || "?")[0].toUpperCase())}</span>
           <div><b style="font-weight:500">${esc(p.name || this.t("person_no", { n: p.num }))}</b>${p.admin && this.roleReaders().length ? ` <span class="pill" style="background:#eef2ff;color:#3538cd">${this.t("admin")}</span>` : ""}<div class="muted">${this.t("person_no", { n: p.num })}${unplaced ? ` · <span style="color:#b45309">${this.t("finger_to_specify")}</span>` : ""}</div></div></div></td>
         ${this.plain() ? `<td>${p.fingers.length}</td>` : `<td><div class="row" style="gap:6px">${cats}</div></td>`}
-        <td>${card || this.t("none")}</td><td>${code ? this.t("yes") : this.t("none")}</td>
+        <td><div class="row" style="gap:8px;flex-wrap:nowrap"><span style="min-width:24px">${card || this.t("none")}</span>
+          <button class="btn sm" style="white-space:nowrap" data-act="learn-card" data-p="${p.num}">${this.t("learn_card")}</button></div></td><td>${code ? this.t("yes") : this.t("none")}</td>
         <td>${this.dots(this.personStatus(p))}</td>
         <td class="muted">${this.lastOf(p.num)}</td>
         <td><span class="pill" style="background:${p.enabled ? "#e7f6ee" : "#f1f4f7"};color:${p.enabled ? "#067647" : "#52606d"}">${this.t(p.enabled ? "active" : "disabled")}</span></td></tr>`;
@@ -1483,7 +1542,6 @@ class ZkAccessPanel extends HTMLElement {
         <span><b style="font-size:20px;color:var(--primary-text-color)">${nf}</b> ${this.t("fingerprints")}</span>
         <span><b style="font-size:20px;color:var(--primary-text-color)">${nc}</b> ${this.t("cards")}</span></div>
         <input id="search" type="search" placeholder="${this.t("search")}" value="${esc(this._s.search)}" style="margin-left:auto;width:260px" aria-label="${this.t("search")}">
-        <button class="btn" data-act="learn-card">${this.t("learn_card")}</button>
         <button class="btn primary" data-act="new-person">${this.t("new_person")}</button></div>
       <div class="card tablewrap" style="padding:0"><table style="min-width:860px"><thead><tr><th>${this.t("person")}</th>
         <th>${this.plain() ? this.t("fingerprints_title") : this.t("categories_col")}</th><th>${this.t("card")}</th><th>${this.t("code")}</th>
@@ -1612,6 +1670,7 @@ class ZkAccessPanel extends HTMLElement {
             `<option value="${i}" ${i === f.finger ? "selected" : ""}>${esc(this.fingerName(i))}</option>`).join("")}</select></label>
         ${this.plain() ? "" : `<label class="field">${this.t("category")}<select data-act="finger-cat">${Object.keys(cats).map((d) =>
           `<option value="${d}" ${Number(d) === f.digit ? "selected" : ""}>${esc(cats[d].name)}</option>`).join("")}</select></label>`}
+        ${f.finger != null ? `<button class="btn" data-act="finger-replace" data-fid="${f.id}">${this.t("replace_fingerprint")}</button>` : ""}
         <button class="btn danger" data-act="finger-delete" data-fid="${f.id}">${this.t("delete_fingerprint")}</button>
         ${f.formats.length > 1 ? f.formats.map((v) => `<button class="btn sm danger" data-act="finger-delete" data-fid="${f.id}" data-v="${v}">${this.t("delete_format", { v })}</button>`).join("") : ""}
         </div></div>`;
@@ -1884,7 +1943,7 @@ class ZkAccessPanel extends HTMLElement {
         <div class="actions"><button class="btn" data-act="close-modal">${this.t("cancel")}</button><button class="btn primary" data-act="save-new-person">${this.t("save")}</button></div>`;
     } else if (m.kind === "enroll") {
       const p = this.findPerson(m.person);
-      const head = `<div class="row"><h2>${this.t("add_fingerprint")}</h2><span class="muted" style="margin-left:auto">${esc(p?.name || "")} · <b>${esc(this.fingerName(m.physical))}</b></span></div>`;
+      const head = `<div class="row"><h2>${this.t(m.replace ? "replace_fingerprint" : "add_fingerprint")}</h2><span class="muted" style="margin-left:auto">${esc(p?.name || "")} · <b>${esc(this.fingerName(m.physical))}</b></span></div>`;
       if (m.step === "choose") {
         const opts = this.plain() ? `<input type="hidden" name="cat" value="0">` : Object.keys(cats).map((d) =>
           `<label class="chk" style="border:1px solid var(--zk-line);border-radius:10px;padding:6px 12px"><input type="radio" name="cat" value="${d}" ${d === String(m.cat ?? "0") ? "checked" : ""}>${esc(cats[d].name)}</label>`).join("");
@@ -1901,9 +1960,10 @@ class ZkAccessPanel extends HTMLElement {
           <input type="radio" name="reader" value="usb" ${onUsb ? "checked" : ""}>${this.t("usb_reader")}
           ${onUsb ? `<span class="muted" style="color:${aOk ? "#067647" : "inherit"}">${aText}</span>` : ""}</label>`;
         const usbHelp = onUsb ? this.renderUsbGuide(m) : "";
-        inner = `${head}<b style="font-weight:500">${this.t("reader_for_enroll")}</b><div class="row">${readers}${usb}</div>${usbHelp}
+        const replaceHelp = m.replace ? `<div class="muted">${this.t(this.heldOnReader(m) ? "replace_help_reader" : "replace_help")}${m.replace.formats.length > 1 ? ` ${this.t("replace_formats")}` : ""}</div>` : "";
+        inner = `${head}${replaceHelp}<b style="font-weight:500">${this.t("reader_for_enroll")}</b><div class="row">${readers}${usb}</div>${usbHelp}
           ${this.plain() ? opts : `<b style="font-weight:500">${this.t("category_of_finger")}</b><div class="row">${opts}</div>`}
-          <div class="actions"><button class="btn" data-act="identify-start" data-i="${m.physical}" style="margin-right:auto">${this.t("identify_existing")}</button>
+          <div class="actions">${m.replace ? "" : `<button class="btn" data-act="identify-start" data-i="${m.physical}" style="margin-right:auto">${this.t("identify_existing")}</button>`}
           <button class="btn" data-act="close-modal">${this.t("cancel")}</button><button class="btn primary" data-act="enroll-start" ${onUsb && !aOk ? "disabled" : ""}>${this.t("start")}</button></div>`;
       } else if (["usb", "usb_saving", "usb_end"].includes(m.step)) {
         const end = m.step === "usb_end";
@@ -1911,7 +1971,7 @@ class ZkAccessPanel extends HTMLElement {
           <button class="btn" data-act="enroll-cancel" ${m.step === "usb_saving" ? "disabled" : ""}>${this.t("cancel")}</button></div>`;
       } else if (m.usbMode) {
         // USB reader: the fingerprint is in Home Assistant, the readers are written from it.
-        const f = m.step === "error" ? null : this.findPerson(m.person)?.fingers.find((x) => x.finger === m.physical);
+        const f = this.enrolledFinger(m);
         if (f && Object.values(f.status || {}).every((st) => ["ok", "missing_format", "none", "isolated", "new"].includes(st))) m.step = "done";
         const list = f ? `<div class="list">${this.fingerReaders(f)}</div>` : "";
         const status = m.step === "error" ? `<div class="row" style="color:#b42318">${this.t("usb_err_import", { e: esc(m.error || "") })}</div>`
@@ -1923,21 +1983,22 @@ class ZkAccessPanel extends HTMLElement {
         const digits = String(m.user_id).split("").map((c) => `<span class="key big">${c}</span>`).join("");
         const cat = cats[String(m.digit)];
         const seen = m.step === "wait" && m.temp != null && this._s.state?.enrollment?.seen;
-        const f = m.step === "spread" ? this.findPerson(m.person)?.fingers.find((x) => x.finger === m.physical) : null;
+        const f = this.enrolledFinger(m);
         const spreadDone = f && Object.values(f.status || {}).every((st) => ["ok", "missing_format", "none", "isolated", "new"].includes(st));
         if (spreadDone) m.step = "done";
-        const status = m.step === "wait" && m.preparing ? `<div class="row"><span class="spin"></span>${this.t("enroll_preparing", { u: m.user_id })}</div>`
+        const status = (m.step === "wait" && m.preparing ? `<div class="row"><span class="spin"></span>${m.replace ? this.t("replace_preparing") : this.t("enroll_preparing", { u: m.user_id })}</div>`
           : m.step === "error" && m.prepError ? `<div class="row" style="color:#b42318">${this.t("enroll_prep_error", { e: esc(m.error || "") })}</div>`
           : m.step === "wait" ? `<div class="row"><span class="spin"></span>${seen ? this.t("push_moving", { t: m.temp }) : this.t("waiting")}</div>`
           : m.step === "spread" ? `<div class="row"><span class="spin"></span>${this.t("enroll_spread")}</div>${f ? `<div class="list">${this.fingerReaders(f)}</div>` : ""}`
           : m.step === "done" ? `<div class="row" style="color:#067647;font-weight:500">✓ ${this.t("enroll_spread_done")}</div>${f ? `<div class="list">${this.fingerReaders(f)}</div>` : ""}`
           : m.step === "error" ? `<div class="row" style="color:#b42318">${this.t("enroll_error", { e: esc(m.error || "") })}</div>`
-          : `<div class="row" style="color:#b42318">${this.t("timeout")}</div>`;
+          : `<div class="row" style="color:#b42318">${this.t("timeout")}</div>`)
+          + (["error", "timeout"].includes(m.step) && this.heldOnReader(m) ? `<div class="muted">${this.t("replace_restored")}</div>` : "");
         if (m.temp != null) {
           // PUSH terminal (F34 Lite...): enrolled on its menu under a temporary UserID.
           const tdigits = String(m.temp).split("").map((c) => `<span class="key big">${c}</span>`).join("");
           const who = esc(p?.name || "") + (this.plain() ? "" : ` (${esc(cat?.name || "")})`);
-          inner = `${head}<b style="font-weight:500">${this.t("push_on_terminal")}</b>
+          inner = `${head}${this.menuAccess(m)}<b style="font-weight:500">${this.t("push_on_terminal")}</b>
             <div class="row muted"><span class="key">${this.t("push_menu")}</span> → ${this.t("push_users")} → ${this.t("push_new")} → ${this.t("push_user_id")} ${tdigits} → ${this.t("push_finger")} (${this.t("push_any_finger")}) → ${this.t("place_finger")}</div>
             <div class="muted">→ ${this.t("push_back")}</div>
             <div class="muted">${this.t("push_note", { f: esc(this.fingerName(m.physical)), who, t: m.temp })}</div>
@@ -1955,12 +2016,14 @@ class ZkAccessPanel extends HTMLElement {
       inner = this.renderIdentify(m);
     } else if (m.kind === "card") {
       const persons = this.persons();
-      inner = `<h2>${this.t("learn_card")}</h2>
+      // Opened from a person: the card is for that person; from the activity log: to be chosen.
+      const who = m.fixed && this.findPerson(m.person);
+      inner = `<div class="row"><h2>${this.t("learn_card")}</h2>${who ? `<b class="muted" style="margin-left:auto">${esc(who.name || this.t("person_no", { n: who.num }))}</b>` : ""}</div>
         ${m.card ? `<div class="detail" style="margin:0"><div><b style="font-weight:500">${this.t("card_detected")}</b><div class="mono" style="font-size:18px">#${m.card}</div>
           <div class="muted">${this.t("unknown_to_device")}</div></div></div>` : `<div class="row muted"><span class="spin"></span>${this.t("card_wait")}</div>`}
         <label class="field">${this.t("enter_card")}<input id="card-no" type="number" min="1" value="${esc(m.cardInput || "")}"></label>
-        <div class="row"><label class="field" style="flex:1 1 200px">${this.t("person")}<select id="card-person">${persons.map((p) =>
-          `<option value="${p.num}" ${p.num === m.person ? "selected" : ""}>${esc(p.name || p.num)} (${p.num})</option>`).join("")}</select></label>
+        <div class="row">${who ? `<input type="hidden" id="card-person" value="${who.num}">` : `<label class="field" style="flex:1 1 200px">${this.t("person")}<select id="card-person">${persons.map((p) =>
+          `<option value="${p.num}" ${p.num === m.person ? "selected" : ""}>${esc(p.name || p.num)} (${p.num})</option>`).join("")}</select></label>`}
           ${this.plain() ? `<input type="hidden" id="card-digit" value="0">` : `<label class="field" style="flex:1 1 140px">${this.t("category")}<select id="card-digit">${Object.keys(cats).map((d) =>
             `<option value="${d}" ${Number(d) === m.digit ? "selected" : ""}>${esc(cats[d].name)}</option>`).join("")}</select></label>`}
           ${this.maxCards() > 1 ? `<label class="field" style="flex:1 1 140px">${this.t("card_slot")}<select id="card-slot">

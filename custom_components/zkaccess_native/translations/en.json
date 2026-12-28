@@ -498,6 +498,9 @@
     "identify_running": {
       "message": "A finger identification is running."
     },
+    "last_admin_credential": {
+      "message": "This is the only credential that opens this terminal's menu: once removed, no new fingerprint could be enrolled there. First give an administrator another finger, a card or a code, or use a USB reader."
+    },
     "identify_undoing": {
       "message": "The previous identification is still being undone, try again in a few seconds."
     },

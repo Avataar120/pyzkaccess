@@ -340,10 +340,13 @@ async def ws_finger_update(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/enroll/start", ENTRY: str,
                                   vol.Required("person"): int, vol.Required("digit"): vol.All(int, vol.Range(0, 9)),
-                                  vol.Optional("physical"): vol.Any(None, vol.All(int, vol.Range(0, 9)))})
+                                  vol.Optional("physical"): vol.Any(None, vol.All(int, vol.Range(0, 9))),
+                                  vol.Optional("replace"): str})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_enroll_start(hass, connection, msg) -> None:
+    """``replace``: id of the current fingerprint of this finger. It is taken off this reader
+    first (a reader refuses a finger it knows), and put back if the enrollment does not end."""
     coord = _coordinator(hass, msg["entry_id"])
 
     async def run():
@@ -377,9 +380,40 @@ async def ws_enroll_start(hass, connection, msg) -> None:
             # Plain numbering: UserID 1 is a person's; it is deleted after the enrolment.
             raise HomeAssistantError(f"UserID {PUSH_ENROLL_PIN} belongs to a person: it is used to enroll "
                                      "on the terminal, give that person another number first")
+        held = to_hold()
+        # The terminal's menu asks for an administrator, and refuses every command while it is
+        # open: a fingerprint that opens it is only taken off if something else opens it.
+        menu = coord.installation.menu_access(coord, held) if held else None
+        if menu == []:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="last_admin_credential")
         coord.client.take_uploaded_templates(PUSH_ENROLL_PIN)     # drop older uploads
         enr = coord.start_enrollment(user_id, [], msg.get("physical"), PUSH_ENROLL_PIN)
-        return {"user_id": user_id, "state": enr["state"], "temp": enr["temp"]}
+        if held:
+            prepare_later(enr, held)
+        return {"user_id": user_id, "state": enr["state"], "temp": enr["temp"],
+                **({"menu": menu} if menu else {})}
+
+    def to_hold() -> str | None:
+        """The fingerprint to take off this reader before the enrollment, if any."""
+        if "replace" not in msg:
+            return None
+        from pyzkaccess_native import SafetyError
+
+        from .engine import ALIGNED
+        from .installation import algorithm
+        try:
+            finger = coord.installation.ref.finger_to_replace(msg["person"], msg.get("physical"), msg["replace"])
+        except SafetyError as ex:
+            raise HomeAssistantError(str(ex)) from ex
+        if str(algorithm(coord)) not in finger["templates"]:
+            return None                     # not in this reader's format: not on it
+        if coord.installation.reader_state(coord)["state"] != ALIGNED:
+            raise HomeAssistantError("this reader is isolated: align it first (Devices tab)")
+        return finger["id"]
+
+    def prepare_later(enr: dict[str, Any], held: str | None = None) -> None:
+        enr.update(state="preparing", held=held)
+        coord.config_entry.async_create_task(hass, prepare(enr), "zkaccess_native enrollment preparation")
 
     def check_ref() -> None:
         ref = coord.installation.ref
@@ -394,26 +428,35 @@ async def ws_enroll_start(hass, connection, msg) -> None:
         # known. Otherwise the UserID is created in the background (journaled: the MA500 may
         # hand out a slot another user has), while the keypad menu is being opened.
         user_id = coord.installation.ref.numbering.user_id(msg["person"], msg["digit"])
+        if held := to_hold():
+            prepare_later(coord.start_enrollment(user_id, [], msg.get("physical")), held)
+            return {"user_id": user_id, "state": "preparing", "temp": None}
         known = coord.installation.written_fingers(coord, user_id)
         if known is not None:
             enr = coord.start_enrollment(user_id, known, msg.get("physical"))
             return {"user_id": user_id, "state": enr["state"], "temp": None}
-        enr = coord.start_enrollment(user_id, [], msg.get("physical"))
-        enr["state"] = "preparing"
-        coord.config_entry.async_create_task(hass, prepare(enr), "zkaccess_native enrollment preparation")
+        prepare_later(coord.start_enrollment(user_id, [], msg.get("physical")))
         return {"user_id": user_id, "state": "preparing", "temp": None}
 
     async def prepare(enr: dict[str, Any]) -> None:
         try:
-            _uid, baseline = await coord.async_run(coord.manager.enroll_start, msg["person"], msg["digit"])
+            baseline: list[int] | None = [] if enr["temp"] is not None else None
+            if enr.get("held"):
+                await coord.installation.async_hold_finger(coord, enr["held"])
+                if baseline is None:
+                    baseline = coord.installation.written_fingers(coord, enr["user_id"])
+            if baseline is None and coord.enrollment is enr:
+                _uid, baseline = await coord.async_run(coord.manager.enroll_start, msg["person"], msg["digit"])
         except Exception as ex:  # noqa: BLE001 - reported to the panel
             _LOGGER.error("Enrollment: preparing UserID %s failed: %s", enr["user_id"], ex)
             if coord.enrollment is enr:
                 enr.update(state="error", error=str(ex), stage="prepare")
                 coord.enrollment = None
+                coord.installation.release_finger(coord, enr)
                 async_dispatcher_send(hass, signal_changed(coord.config_entry.entry_id), {"enroll": dict(enr)})
             return
         if coord.enrollment is not enr:     # cancelled meanwhile
+            coord.installation.release_finger(coord, enr)
             return
         enr.update(baseline=baseline, state="waiting", started=time.monotonic())
         async_dispatcher_send(hass, signal_changed(coord.config_entry.entry_id), {"enroll": dict(enr)})
@@ -438,7 +481,9 @@ async def ws_enroll_start(hass, connection, msg) -> None:
 @websocket_api.require_admin
 @callback
 def ws_enroll_cancel(hass, connection, msg) -> None:
-    _coordinator(hass, msg["entry_id"]).enrollment = None
+    coord = _coordinator(hass, msg["entry_id"])
+    enr, coord.enrollment = coord.enrollment, None
+    coord.installation.release_finger(coord, enr)
     _reply(connection, msg)
 
 

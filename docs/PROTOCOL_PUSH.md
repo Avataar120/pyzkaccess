@@ -335,6 +335,13 @@ The server answers `<tablename>=<count received>`.
 
 This gives a free, automatic backup of every fingerprint enrolled on the terminal.
 
+**[verified 28/12]** on the F34 Lite (VX10.0): the terminal's menu refuses to enroll a finger it
+already knows, even under another UserID (here the temporary UserID 1). To enroll a finger again,
+delete its template from the terminal first; the integration does it (*Replace fingerprint*) and
+writes the old template back if the enrolment does not end. The menu itself asks for a super
+administrator, and the terminal refuses commands (`-27`) once it is open: the template cannot be
+deleted after opening the menu, so another credential of an administrator must open it.
+
 ## 5. Commands from the server
 
 1. The server queues commands.

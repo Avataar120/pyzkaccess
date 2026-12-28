@@ -498,6 +498,9 @@
     "identify_running": {
       "message": "Une identification de doigt est en cours."
     },
+    "last_admin_credential": {
+      "message": "C'est le seul identifiant qui ouvre le menu de ce terminal : une fois retiré, aucune nouvelle empreinte ne pourrait y être enregistrée. Donnez d'abord à un administrateur un autre doigt, une carte ou un code, ou utilisez un lecteur USB."
+    },
     "identify_undoing": {
       "message": "L'identification précédente est encore en cours d'annulation, réessayez dans quelques secondes."
     },

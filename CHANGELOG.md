@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Panel: *Replace fingerprint* on an enrolled finger. The new fingerprint is enrolled on a reader or
+  on the USB reader of the PC, with the same steps as a new finger. A reader refuses a finger it
+  already knows: the current fingerprint is first taken off the reader used, and put back if the
+  enrollment is cancelled, times out, fails, or Home Assistant restarts meanwhile. With the USB
+  reader it keeps working until the new one is saved. On a PUSH terminal, a fingerprint that opens
+  the menu (administrator) is only taken off if another credential opens it: the page says which.
+- Panel: *Learn a card* is on each person of the list instead of the top of the page; the card is
+  for that person, there is no longer a person to choose.
+
 ## 0.7.5 (2026-12-28)
 
 - Panel: each fingerprint shows a badge with what it was enrolled on (the reader's name, or *USB*
