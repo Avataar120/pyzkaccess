@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.5 (2026-12-28)
 
 - Panel: each fingerprint shows a badge with what it was enrolled on (the reader's name, or *USB*
   for the USB reader of a PC), also written in its details. Recorded from this version on: for a
