@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Panel, *Activity*: share of fingerprints not recognised over the last 7 days, overall and per
+  person, for one reader or all of them.
+- Panel and dashboard card: a refused finger or card nobody is known for shows who it probably was,
+  "(Alice ?)": the person let in on the same door of the same reader within the next 15 seconds.
+  The person filter includes these refusals. It is a guess made for display: events,
+  automations and the stored history do not carry it.
+
 ## 0.7.6 (2026-12-28)
 
 - Panel: *Replace fingerprint* on an enrolled finger. The new fingerprint is enrolled on a reader or

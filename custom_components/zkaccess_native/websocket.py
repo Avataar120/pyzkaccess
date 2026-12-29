@@ -11,7 +11,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
+from homeassistant.util import dt as dt_util
 
+from .attribution import finger_stats, with_probable
 from .const import (CONF_POLL_INTERVAL, DEFAULT_SECOND_WINDOW, DOMAIN, NUMBERING_CATEGORY, NUMBERING_PLAIN,
                     POLL_INTERVAL_MAX, POLL_INTERVAL_MIN, PUSH_ENROLL_PIN, SLOW_THRESHOLD_SECONDS)
 from .coordinator import ZKCoordinator, poll_interval, signal_changed, signal_event
@@ -158,7 +160,9 @@ def ws_history(hass: HomeAssistant, connection, msg) -> None:
     """Latest access events of one reader, or of all readers (``entry_id: "all"``), newest first."""
     history: list[dict] = []
     for coord in _readers(hass, msg["entry_id"]):
-        history += [_tagged(coord, ev) for ev in reversed(coord.store.data["history"][-msg["limit"]:])]
+        # The refusals carry the person they probably belong to (see attribution.py).
+        events = with_probable(coord.store.data["history"][-msg["limit"]:])
+        history += [_tagged(coord, ev) for ev in reversed(events)]
     # Newest first; the sort is stable, so events of the same second keep their order.
     history.sort(key=lambda ev: ev.get("time") or "", reverse=True)
     history = history[:msg["limit"]]
@@ -166,6 +170,16 @@ def ws_history(hass: HomeAssistant, connection, msg) -> None:
     if not connection.user.is_admin:
         history = [public_event(ev) for ev in history]
     _reply(connection, msg, history)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/finger_stats", ENTRY: str})
+@websocket_api.require_admin
+@callback
+def ws_finger_stats(hass: HomeAssistant, connection, msg) -> None:
+    """Fingerprint readings and failures of the last 7 days, one item per reader."""
+    now = dt_util.now()
+    _reply(connection, msg, [{"entry_id": coord.config_entry.entry_id, **finger_stats(coord.store.data["history"], now)}
+                             for coord in _readers(hass, msg["entry_id"])])
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe", ENTRY: str})
@@ -777,7 +791,7 @@ def ws_settings_save(hass, connection, msg) -> None:
     _reply(connection, msg)
 
 
-COMMANDS = [ws_devices, ws_state, ws_history, ws_subscribe, ws_person_save, ws_person_delete,
+COMMANDS = [ws_devices, ws_state, ws_history, ws_finger_stats, ws_subscribe, ws_person_save, ws_person_delete,
             ws_person_enable, ws_person_category_enable, ws_credential_set, ws_finger_delete, ws_finger_update, ws_enroll_start,
             ws_enroll_cancel, ws_identify_start, ws_identify_cancel, ws_phone_pair_start, ws_phone_pair_cancel, ws_phone_update, ws_phone_remove,
             ws_tags_save, ws_unassigned_assign, ws_user_delete, ws_categories_save, ws_door_get,

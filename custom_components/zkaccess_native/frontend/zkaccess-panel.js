@@ -83,6 +83,10 @@ const I18N = {
     code_title: "Keypad code — {c}", code_label: "Code (1 to 6 digits)",
     new_person_title: "New person", number_auto: "Number (empty = next free)",
     assign_title: "Assign UserID {u}", existing_person: "Existing person", new_number: "New person number",
+    fs_title: "Fingerprints not recognised, last 7 days", fs_since: "Fingerprints not recognised, since {t}",
+    fs_detail: "{f} of {n} attempts", fs_none: "No finger presented", fs_unattributed: "{n} not attributed",
+    fs_help: "A reader does not say whose finger it failed to recognise. A failure is attributed to the person let in on the same door within the next 15 seconds; the name is then shown with a question mark.",
+    probable: "({p} ?)",
     filter_all: "All", filter_open: "Openings", filter_actions: "Actions", filter_denied: "Denied",
     everyone: "Everyone", all_readers: "All readers", reader: "Reader", live: "Live", assign_card: "Assign card…",
     res_granted: "Opened", res_action: "Action", res_denied: "Denied", res_other: "Device",
@@ -288,6 +292,10 @@ const I18N = {
     code_title: "Code clavier — {c}", code_label: "Code (1 à 6 chiffres)",
     new_person_title: "Nouvelle personne", number_auto: "Numéro (vide = premier libre)",
     assign_title: "Rattacher le UserID {u}", existing_person: "Personne existante", new_number: "Nouveau numéro de personne",
+    fs_title: "Empreintes non reconnues, 7 derniers jours", fs_since: "Empreintes non reconnues, depuis le {t}",
+    fs_detail: "{f} essais sur {n}", fs_none: "Aucun doigt présenté", fs_unattributed: "{n} non attribués",
+    fs_help: "Un lecteur ne dit pas à qui est le doigt qu'il n'a pas reconnu. Un échec est attribué à la personne qui entre par la même porte dans les 15 secondes suivantes ; son nom est alors affiché avec un point d'interrogation.",
+    probable: "({p} ?)",
     filter_all: "Tout", filter_open: "Ouvertures", filter_actions: "Actions", filter_denied: "Refus",
     everyone: "Tout le monde", all_readers: "Tous les lecteurs", reader: "Lecteur", live: "En direct", assign_card: "Attribuer la carte…",
     res_granted: "Ouvert", res_action: "Action", res_denied: "Refusé", res_other: "Lecteur",
@@ -573,7 +581,7 @@ class ZkAccessPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._s = { view: "people", devices: [], entryId: null, state: null, ref: null, history: [], filter: "all",
+    this._s = { view: "people", devices: [], entryId: null, state: null, ref: null, history: [], fingerStats: [], filter: "all",
       personFilter: "", readerFilter: "all", search: "", person: null, finger: null, modal: null, door: null, doorNo: 1, backups: [], loading: true };
     this._unsub = null;
   }
@@ -694,6 +702,11 @@ class ZkAccessPanel extends HTMLElement {
   }
   /** Name shown for an access: the reader's name first when several readers are set up. */
   who(h, name) { return h.reader && this._s.devices.length > 1 ? `${h.reader} · ${name}` : name; }
+  /** " (Alice ?)" after a refusal: the person let in just after it, "" when unknown. */
+  probable(h) {
+    if (!h.probable_person) return "";
+    return " " + this.t("probable", { p: h.probable_name || this.t("person_no", { n: h.probable_person }) });
+  }
   findPerson(num) { return this.persons().find((p) => p.num === num); }
   fingerName(i) {
     const name = this.t("finger_full", { finger: this.t("finger_" + FINGER_KEYS[i]).toLowerCase(), side: this.t(i < 5 ? "left" : "right") });
@@ -715,11 +728,16 @@ class ZkAccessPanel extends HTMLElement {
     try {
       [this._s.ref, this._s.state] = await Promise.all([this.rws("state"), this.ws("state")]);
       // Every reader's history: the Activity tab shows one reader or all of them.
-      this._s.history = await this.ws("history", { limit: 500, entry_id: "all" });
+      await this.loadHistory();
     } catch (e) { this.toast(`${this.t("error")}: ${e.message || e}`, true); }
     this._s.loading = false;
     this._subscribe();
     this.render();
+  }
+
+  async loadHistory() {
+    [this._s.history, this._s.fingerStats] = await Promise.all([
+      this.ws("history", { limit: 500, entry_id: "all" }), this.ws("finger_stats", { entry_id: "all" })]);
   }
 
   _subscribe() {
@@ -745,6 +763,11 @@ class ZkAccessPanel extends HTMLElement {
         m.card = msg.event.card; m.cardInput = String(msg.event.card);
       }
       this.render();
+      // An accepted access tells who the refusals just before were for; the failure rate moves too.
+      clearTimeout(this._historyTimer);
+      this._historyTimer = setTimeout(async () => {
+        try { await this.loadHistory(); this.render(); } catch (e) { /* offline */ }
+      }, 300);
     } else if (msg.kind === "changed") {
       const m = this._s.modal;
       // Enrollment: on the reader it was started on (not necessarily the one shown).
@@ -931,7 +954,7 @@ class ZkAccessPanel extends HTMLElement {
         this.busy(1);
         try {
           [s.ref, s.state] = await Promise.all([this.rws("state"), this.ws("state", { refresh: true })]);
-          s.history = await this.ws("history", { limit: 500, entry_id: "all" });
+          await this.loadHistory();
         } catch (e) { this.toast(`${this.t("error")}: ${e.message || e}`, true); }
         finally { this.busy(-1); }
         if (s.view === "devices") { this.loadDoor(); this.loadBackups(); this.loadResponse(); }
@@ -1706,7 +1729,7 @@ class ZkAccessPanel extends HTMLElement {
         <td>${cats[String(d)]?.relay ? this.t("relay_yes") : this.t("relay_no")}</td><td>${c ? this.dots(c.status) : ""}</td>
         <td><label class="chk"><input type="checkbox" data-act="toggle-cat" data-p="${p.num}" data-d="${d}" ${off.has(d) ? "" : "checked"} ${p.enabled ? "" : "disabled"}></label></td></tr>`; }).join("")}</tbody></table></section>`;
     const people = Object.keys(this._hass.states).filter((e) => e.startsWith("person.")).sort();
-    const recent = this._s.history.filter((h) => h.person === p.num).slice(0, 8);
+    const recent = this._s.history.filter((h) => (h.person || h.probable_person) === p.num).slice(0, 8);
     const phones = this.phonesOf(p.num);
     return `<main>
       <div class="row"><a href="#" data-act="back" style="color:var(--zk-accent);text-decoration:none">${this.t("back")}</a>
@@ -1738,7 +1761,7 @@ class ZkAccessPanel extends HTMLElement {
           <div class="actions" style="justify-content:flex-start;margin-top:10px"><button class="btn" data-act="pair-open">${this.t("pair_phone")}</button></div></section>
       </div></div>
       <div class="cols"><section class="card grow" style="display:block"><h2>${this.t("recent")}</h2><div class="list">${recent.map((h) =>
-        `<div class="row"><span class="muted" style="width:150px">${this.fmtTime(h.time)}</span><span style="flex:1">${h.reader && this.readers().length > 1 ? esc(h.reader) + " · " : ""}${esc(h.category || h.event_name)} · ${this.t("method_" + h.method)}</span>
+        `<div class="row"><span class="muted" style="width:150px">${this.fmtTime(h.time)}</span><span style="flex:1">${h.reader && this.readers().length > 1 ? esc(h.reader) + " · " : ""}${esc((h.category || h.event_name) + this.probable(h))} · ${this.t("method_" + h.method)}</span>
           <b style="font-weight:500">${this.t("res_" + h.result)}</b></div>`).join("") || `<div class="muted">${this.t("never")}</div>`}</div></section>
         <section class="card side" style="display:block;border-color:color-mix(in srgb, #b42318 35%, transparent)"><h2 style="color:var(--error-color,#b42318)">${this.t("delete_person")}</h2>
           <p class="sub">${this.t("delete_person_help", { ids: ids })}</p>
@@ -1769,7 +1792,7 @@ class ZkAccessPanel extends HTMLElement {
     // The person filter goes by name: the same person has a number of her own on each reader.
     const names = [...new Set([...this.persons().map((p) => p.name), ...ofReader.map((h) => h.person_name)].filter(Boolean))].sort();
     const items = ofReader.filter((h) => (f === "all" || (f === "open" && h.result === "granted") || (f === "actions" && h.result === "action")
-      || (f === "denied" && h.result === "denied")) && (!s.personFilter || h.person_name === s.personFilter));
+      || (f === "denied" && h.result === "denied")) && (!s.personFilter || (h.person_name || h.probable_name) === s.personFilter));
     const style = { granted: ["#e7f6ee", "#067647", "✓"], action: ["#e8eefc", "#1e40af", "★"], denied: ["#fdecea", "#b42318", "✕"], other: ["#f1f4f7", "#52606d", "↗"] };
     const rows = items.slice(0, 300).map((h) => {
       const [bg, fg, icon] = style[h.result] || style.other;
@@ -1781,7 +1804,7 @@ class ZkAccessPanel extends HTMLElement {
       const canAssign = h.card && !h.person && h.result === "denied" && this.mine(h);
       return `<div class="ev"><span class="muted" style="width:120px;font-size:13px">${this.fmtTime(h.time)}</span>
         <span class="dot" style="background:${bg};color:${fg}">${icon}</span>
-        <div style="flex:1"><div style="font-weight:500">${esc(this.who(h, who))}</div><div class="muted">${esc(parts.join(" · "))}</div></div>
+        <div style="flex:1"><div style="font-weight:500">${esc(this.who(h, who) + this.probable(h))}</div><div class="muted">${esc(parts.join(" · "))}</div></div>
         <span class="pill" style="background:${bg};color:${fg}">${esc(h.result === "action" ? (h.category || this.t("res_action")) : this.t("res_" + h.result))}</span>
         ${canAssign ? `<button class="btn" data-act="learn-card" data-card="${h.card}">${this.t("assign_card")}</button>` : ""}</div>`;
     }).join("");
@@ -1794,7 +1817,35 @@ class ZkAccessPanel extends HTMLElement {
       <select id="person-filter"><option value="">${this.t("everyone")}</option>${names.map((n) =>
         `<option value="${esc(n)}" ${n === s.personFilter ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
       <span class="pill" style="background:#e7f6ee;color:#067647">● ${this.t("live")}</span></div>
+      ${this.renderFingerStats(multi && s.readerFilter !== "all" ? s.readerFilter : null)}
       <div class="card tablewrap" style="padding:0">${rows || `<div class="ev muted">${this.t("never")}</div>`}</div></main>`;
+  }
+
+  /** Share of the fingers not recognised over 7 days (one reader, or all): overall, then per person. */
+  renderFingerStats(entryId) {
+    const stats = (this._s.fingerStats || []).filter((r) => !entryId || r.entry_id === entryId);
+    if (!stats.length) return "";
+    const sum = (k) => stats.reduce((n, r) => n + r[k], 0);
+    const pct = (f, n) => (f / n).toLocaleString(this._hass?.locale?.language || undefined, { style: "percent", maximumFractionDigits: 0 });
+    const total = sum("total"), failed = sum("failed"), lost = sum("unattributed");
+    // By name: the same person can have a number of her own on each reader.
+    const people = new Map();
+    for (const p of stats.flatMap((r) => r.persons)) {
+      const name = p.name || this.t("person_no", { n: p.person });
+      const x = people.get(name) || { name, total: 0, failed: 0 };
+      x.total += p.total; x.failed += p.failed; people.set(name, x);
+    }
+    const list = [...people.values()].sort((a, b) => b.failed / b.total - a.failed / a.total || b.total - a.total || a.name.localeCompare(b.name));
+    // A busy reader's log can be shorter than 7 days: the title then says since when.
+    const since = stats.map((r) => r.since).filter(Boolean).sort().pop();
+    const title = since ? this.t("fs_since", { t: this.fmtTime(since) }) : this.t("fs_title");
+    const detail = (f, n) => this.t("fs_detail", { f, n });
+    return `<section class="card" id="finger-stats"><h2>${esc(title)}</h2><p class="sub">${esc(this.t("fs_help"))}</p>
+      ${total ? `<div class="row" style="align-items:stretch;gap:10px">
+        <div class="stat"><span class="muted">${this.t("everyone")}</span><b style="font-size:24px">${pct(failed, total)}</b>
+          <span class="muted">${detail(failed, total)}${lost ? ` · ${this.t("fs_unattributed", { n: lost })}` : ""}</span></div>
+        ${list.map((p) => `<div class="stat"><span class="muted">${esc(p.name)}</span><b>${pct(p.failed, p.total)}</b>
+          <span class="muted">${detail(p.failed, p.total)}</span></div>`).join("")}</div>` : `<div class="muted">${this.t("fs_none")}</div>`}</section>`;
   }
 
   renderDoor() {

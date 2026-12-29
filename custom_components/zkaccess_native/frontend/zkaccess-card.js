@@ -27,7 +27,7 @@ const TEXTS = {
   en: {
     title: "Access activity", never: "No access yet", person_no: "Person #{n}", unknown_user: "UserID {u}",
     unknown_card: "Unknown card", second_presentation: "second presentation", no_device: "No ZKAccess device set up",
-    res_granted: "Opened", res_action: "Action", res_denied: "Denied", res_other: "Device",
+    res_granted: "Opened", res_action: "Action", res_denied: "Denied", res_other: "Device", probable: "({p} ?)",
     method_fingerprint: "fingerprint", method_card: "card", method_code: "keypad code", method_remote: "remote",
     method_phone: "phone", method_other: "other",
   },
@@ -35,7 +35,7 @@ const TEXTS = {
     title: "Activité du contrôle d'accès", never: "Aucun accès pour l'instant", person_no: "Personne n° {n}",
     unknown_user: "UserID {u}", unknown_card: "Carte inconnue", second_presentation: "second passage",
     no_device: "Aucun appareil ZKAccess configuré",
-    res_granted: "Ouvert", res_action: "Action", res_denied: "Refusé", res_other: "Lecteur",
+    res_granted: "Ouvert", res_action: "Action", res_denied: "Refusé", res_other: "Lecteur", probable: "({p} ?)",
     method_fingerprint: "empreinte", method_card: "carte", method_code: "code clavier", method_remote: "à distance",
     method_phone: "téléphone", method_other: "autre",
   },
@@ -105,13 +105,22 @@ class ZkAccessActivityCard extends HTMLElement {
       const devices = await conn.sendMessagePromise({ type: `${DOMAIN}/devices` });
       if (!devices.length) { this._error = this.t("no_device"); this.render(); return; }
       this._entry = entry;
-      this._history = await conn.sendMessagePromise({ type: `${DOMAIN}/history`, entry_id: entry, limit: 300 });
+      const load = () => conn.sendMessagePromise({ type: `${DOMAIN}/history`, entry_id: entry, limit: 300 });
+      this._history = await load();
       this._error = null;
       this._unsub = conn.subscribeMessage((msg) => {
         if (msg.kind !== "event") return;
         this._history.unshift(msg.event);
         this._history.length = Math.min(this._history.length, 300);
         this.render();
+        // An accepted access tells who the refusals just before it were for.
+        const ev = msg.event;
+        if (!ev.person || !this._history.slice(1, 20).some((h) => h.result === "denied" && !h.person
+          && !h.probable_person && h.entry_id === ev.entry_id)) return;
+        clearTimeout(this._historyTimer);
+        this._historyTimer = setTimeout(async () => {
+          try { this._history = await load(); this.render(); } catch (e) { /* offline */ }
+        }, 300);
       }, { type: `${DOMAIN}/subscribe`, entry_id: entry });
     } catch (e) {
       this._error = e.message || String(e);
@@ -132,7 +141,7 @@ class ZkAccessActivityCard extends HTMLElement {
     const f = c.filter || "all";
     const items = this._history.filter((h) => (f === "all" || (f === "open" && h.result === "granted")
       || (f === "actions" && h.result === "action") || (f === "denied" && h.result === "denied"))
-      && (c.person == null || String(h.person) === String(c.person))).slice(0, c.limit);
+      && (c.person == null || String(h.person || h.probable_person) === String(c.person))).slice(0, c.limit);
     const rows = items.map((h) => {
       const [bg, fg, icon] = STYLE[h.result] || STYLE.other;
       const who = h.person_name || (h.user_id ? (h.person ? this.t("person_no", { n: h.person }) : this.t("unknown_user", { u: h.user_id }))
@@ -140,11 +149,13 @@ class ZkAccessActivityCard extends HTMLElement {
       const parts = [h.category, h.method ? this.t("method_" + h.method) : null, h.phone, h.card && !h.person ? `#${h.card}` : null,
         h.gesture === "double" ? this.t("second_presentation") : null,
         (h.result === "denied" || h.result === "other") && this.eventName(h.event_name) !== who ? this.eventName(h.event_name) : null].filter(Boolean);
+      const maybe = h.probable_person
+        ? " " + this.t("probable", { p: h.probable_name || this.t("person_no", { n: h.probable_person }) }) : "";
       const shown = c.show_reader !== false && h.reader ? `${h.reader} · ${who}` : who;
       const badge = h.result === "action" ? (h.category || this.t("res_action")) : this.t("res_" + (h.result || "other"));
       return `<div class="ev"><span class="time">${esc(this.fmtTime(h.time))}</span>
         <span class="dot" style="background:${bg};color:${fg}">${icon}</span>
-        <div class="txt"><div class="who">${esc(shown)}</div><div class="sub">${esc(parts.join(" · "))}</div></div>
+        <div class="txt"><div class="who">${esc(shown + maybe)}</div><div class="sub">${esc(parts.join(" · "))}</div></div>
         <span class="pill" style="background:${bg};color:${fg}">${esc(badge)}</span></div>`;
     }).join("");
     const body = this._error ? `<div class="ev sub">${esc(this._error)}</div>`
