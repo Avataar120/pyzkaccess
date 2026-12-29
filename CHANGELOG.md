@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.7 (2026-12-29)
 
 - Panel, *Activity*: share of fingerprints not recognised over the last 7 days, overall and per
   person, for one reader or all of them.
