@@ -61,7 +61,8 @@ The device echoes them back in its reply.
 - A C3-400 with firmware `AC Ver 4.3.4 Apr 15 2016` answers `-13` to `76` and `-98` to `01`.
   The PullSDK (2.2.1.1) then sends `7B` with the text `commKey=,area=O` on the same TCP
   connection; the panel answers OK and the exchange continues without session bytes
-  **[reported, [#4](https://github.com/Avataar120/pyzkaccess/issues/4)]**. `commKey` is taken to
+  **[reported, [#4](https://github.com/Avataar120/pyzkaccess/issues/4)]**. Table reads, the
+  real-time log (an accepted card) and door control (`05`) work on that panel. `commKey` is taken to
   be the communication password [assumed]; the meaning of `area`, and the error code for a wrong
   password, are unknown.
 - The request number then increases by one per request on 16 bits: `FEFF`, `FF00`,

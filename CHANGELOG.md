@@ -1,12 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.7.8 (2027-01-02)
 
 - Library: connect to C3 panels that answer error -98 (seen on a C3-400, firmware `AC Ver 4.3.4
   Apr 15 2016`), with the `0x7B` command the official PullSDK uses
   ([#4](https://github.com/Avataar120/pyzkaccess/issues/4)). Other devices connect as before.
 - Library: the connection is closed when the device refuses it; `connected` stayed true.
 - Emulator: `--area-connect` emulates such a panel.
+- README: what to remove from an output before posting it (commands print full card numbers).
 
 ## 0.7.7 (2026-12-29)
 
