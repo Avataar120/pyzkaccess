@@ -84,3 +84,19 @@ async def test_c3_panel_text_user_ids(hass: HomeAssistant, socket_enabled, caplo
         assert any(u["Pin"] == 20 and u["Name"] == "Bob" and u["Disable"] == 0 for u in emu.state.data["user"])
         assert any(a["Pin"] == 20 for a in emu.state.data["userauthorize"])
         await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_area_connect_panel(hass: HomeAssistant, socket_enabled):
+    """Issue #4: a C3-400 that only accepts the 0x7B connect gets set up and reports its events."""
+    from pytest_homeassistant_custom_component.common import async_capture_events
+    from pyzkaccess_native.emulator import C3_TABLE_CONFIG, DeviceState, Emulator
+    from custom_components.zkaccess_native.const import EVENT_ACCESS
+    with Emulator(state=DeviceState(C3_TABLE_CONFIG, rtlog_format=36, area_connect=True)) as emu:
+        entry = await _setup(hass, emu)
+        coord = entry.runtime_data
+        assert coord.last_update_success
+        events = async_capture_events(hass, EVENT_ACCESS)
+        emu.state.push_event(27, card=8000001, verify=4)
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+        assert coord.last_update_success and len(events) == 1

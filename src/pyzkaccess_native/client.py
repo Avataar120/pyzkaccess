@@ -166,7 +166,9 @@ class ZKAccess:
         """Open the TCP connection and a session.
 
         Falls back to the session-less handshake (``0x01``) used by some older
-        firmware when the session handshake (``0x76``) is rejected.
+        firmware when the session handshake (``0x76``) is rejected, then to the
+        ``0x7B`` one when ``0x01`` is answered with error -98, as the PullSDK does.
+        The connection is closed when the device refuses them.
         """
         with self._lock:
             self.close()
@@ -177,22 +179,35 @@ class ZKAccess:
                 raise ZKConnectionError(f"cannot connect to {self.host}:{self.port}: {ex}") from ex
             self._sock.settimeout(self.timeout)
             self._tables = None
-            password = self.password.encode("ascii")
             try:
-                self._session = protocol.INITIAL_SESSION
-                self._request_nr = protocol.INITIAL_SESSION
-                data = self._exchange(Command.CONNECT, password, strip_session=False)
-                if len(data) < 2:
-                    raise ProtocolError("connect answer carries no session id")
-                self._session = int.from_bytes(data[0:2], "little")
-                _LOG.debug("connected to %s, session %04x", self.host, self._session)
-            except DeviceError as ex:
-                if ex.code == -14:
-                    self.close()
-                    raise
-                _LOG.debug("session handshake refused (%s), trying session-less", ex)
-                self._session = None
-                self._exchange(Command.CONNECT_SESSIONLESS, password)
+                self._handshake(self.password.encode("ascii"))
+            except BaseException:
+                self.close()
+                raise
+
+    def _handshake(self, password: bytes) -> None:
+        try:
+            self._session = protocol.INITIAL_SESSION
+            self._request_nr = protocol.INITIAL_SESSION
+            data = self._exchange(Command.CONNECT, password, strip_session=False)
+            if len(data) < 2:
+                raise ProtocolError("connect answer carries no session id")
+            self._session = int.from_bytes(data[0:2], "little")
+            _LOG.debug("connected to %s, session %04x", self.host, self._session)
+            return
+        except DeviceError as ex:
+            if ex.code == -14:
+                raise
+            _LOG.debug("session handshake refused (%s), trying session-less", ex)
+        self._session = None
+        try:
+            self._exchange(Command.CONNECT_SESSIONLESS, password)
+            return
+        except DeviceError as ex:
+            if ex.code != protocol.ERROR_AREA_REQUIRED:
+                raise
+            _LOG.debug("session-less handshake refused (%s), trying 0x7B", ex)
+        self._exchange(Command.CONNECT_AREA, b"commKey=" + password + b",area=" + protocol.DEFAULT_AREA)
 
     def disconnect(self) -> None:
         """Close the session politely, then the socket. Never raises."""

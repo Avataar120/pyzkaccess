@@ -385,3 +385,74 @@ def test_redact_helpers():
     assert redact.log_value("Password", "") == "" and redact.log_value("Password", "1") == "***"
     assert redact.params_text("ComPwd=1234,LockCount=4") == "ComPwd=***,LockCount=4"
     assert redact.params_text("~ComKey=5,IPAddress=1.2.3.4") == "~ComKey=***,IPAddress=1.2.3.4"
+
+
+def _requests(monkeypatch):
+    """Record (command, data) of every request sent by the client."""
+    from pyzkaccess_native import protocol
+    sent, build = [], protocol.build_frame
+
+    def spy(command, data=b"", *args):
+        sent.append((int(command), bytes(data)))
+        return build(command, data, *args)
+    monkeypatch.setattr(protocol, "build_frame", spy)
+    return sent
+
+
+def test_area_connect_fallback(monkeypatch):
+    """C3-400 firmware 4.3.4 (issue #4): 0x76 -> -13, 0x01 -> -98, 0x7B -> OK, no session bytes."""
+    sent = _requests(monkeypatch)
+    with Emulator(state=DeviceState(area_connect=True)) as emu:
+        with ZKAccess("127.0.0.1", emu.port) as client:
+            assert sent == [(0x76, b""), (0x01, b""), (0x7B, b"commKey=,area=O")]
+            assert client.info().serial_number == "EMU0000000001"
+            client.save_user(User(user_id=7, name="Alice"))
+            assert client.get_user(7).name == "Alice"
+            emu.state.push_event(0, user_id=7)
+            assert any(isinstance(r, AccessEvent) for r in client.poll())
+            client.connect()  # a reconnection starts again from 0x76
+            assert client.info().lock_count == 1
+
+
+def test_area_connect_frame_matches_pullsdk():
+    from pyzkaccess_native import protocol
+    frame = protocol.build_frame(protocol.Command.CONNECT_AREA, b"commKey=,area=O")
+    assert frame.hex() == "aa017b0f00636f6d6d4b65793d2c617265613d4fbe9055"
+
+
+def test_area_connect_password_hidden_in_logs(caplog):
+    import logging
+    caplog.set_level(logging.DEBUG, logger="pyzkaccess_native")
+    with Emulator(state=DeviceState(area_connect=True, password="s3cret")) as emu:
+        with ZKAccess("127.0.0.1", emu.port, password="s3cret") as client:
+            assert client.connected
+        bad = ZKAccess("127.0.0.1", emu.port, password="wr0ng")
+        with pytest.raises(DeviceError):
+            bad.connect()
+        assert not bad.connected
+    assert ">> aa017b" in caplog.text
+    for password in ("s3cret", "wr0ng"):
+        assert password not in caplog.text and password.encode().hex() not in caplog.text
+
+
+@pytest.mark.parametrize("area_connect, password", [(False, "1234"), (True, "1234")])
+def test_refused_connect_closes_the_socket(area_connect, password):
+    with Emulator(state=DeviceState(area_connect=area_connect, password=password)) as emu:
+        client = ZKAccess("127.0.0.1", emu.port, password="0000")
+        with pytest.raises(DeviceError):
+            client.connect()
+        assert not client.connected
+
+
+def test_other_sessionless_errors_do_not_try_area(monkeypatch):
+    from pyzkaccess_native import protocol
+    sent = []
+
+    def refuse(self, command, data=b"", strip_session=True):
+        sent.append(int(command))
+        raise DeviceError(-13, "refused")
+    monkeypatch.setattr(ZKAccess, "_exchange", refuse)
+    with Emulator() as emu:
+        with pytest.raises(DeviceError):
+            ZKAccess("127.0.0.1", emu.port).connect()
+    assert sent == [protocol.Command.CONNECT, protocol.Command.CONNECT_SESSIONLESS]

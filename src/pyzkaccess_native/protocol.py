@@ -30,6 +30,11 @@ DISCOVERY_PAYLOAD = b"CallSecurityDevice"
 #: Session id and request number sent in the very first (connect) frame.
 INITIAL_SESSION = 0xFEFE
 
+#: Answer of some C3 firmware to the ``0x01`` connect: it expects ``0x7B`` instead.
+ERROR_AREA_REQUIRED = -98
+#: ``area`` value the PullSDK sends in the ``0x7B`` connect (meaning unknown).
+DEFAULT_AREA = b"O"
+
 
 class Command(IntEnum):
     """Request command codes."""
@@ -50,6 +55,7 @@ class Command(IntEnum):
     DISCOVER = 0x14
     CONNECT = 0x76
     RTLOG_KEYVALUE = 0x79
+    CONNECT_AREA = 0x7B
 
 
 class Reply(IntEnum):

@@ -58,6 +58,12 @@ The device echoes them back in its reply.
 
 - The connect frame carries `FE FE FE FE`. The reply data begins with the new session id
   (2 bytes, LE) **[verified]**.
+- A C3-400 with firmware `AC Ver 4.3.4 Apr 15 2016` answers `-13` to `76` and `-98` to `01`.
+  The PullSDK (2.2.1.1) then sends `7B` with the text `commKey=,area=O` on the same TCP
+  connection; the panel answers OK and the exchange continues without session bytes
+  **[reported, [#4](https://github.com/Avataar120/pyzkaccess/issues/4)]**. `commKey` is taken to
+  be the communication password [assumed]; the meaning of `area`, and the error code for a wrong
+  password, are unknown.
 - The request number then increases by one per request on 16 bits: `FEFF`, `FF00`,
   `FF01`... **[verified]**. This library skips the value 0 on wrap-around.
 - Replies longer than one TCP segment are common (a 5 KB buffer chunk arrives in several
@@ -68,7 +74,7 @@ The device echoes them back in its reply.
 | Code | Meaning |
 |---|---|
 | `C8` | OK, data (if any) follows **[verified]** |
-| `C9` | error; last data byte is a signed code: `-13` unknown command, `-14` wrong password **[verified]** |
+| `C9` | error; last data byte is a signed code: `-13` unknown command, `-14` wrong password **[verified]**; `-98` answer of some C3 firmware to `01`, see §2 **[reported]** |
 | `0D` | answer too large, **stored in a device buffer**; see §6 **[verified]** |
 
 ## 4. Commands
@@ -89,6 +95,7 @@ The device echoes them back in its reply.
 | `0B` | real-time log, binary | none; §7 | **[verified]** |
 | `0E` | read a buffer chunk | offset, 4 bytes LE | **[verified]** |
 | `0F` | free the buffer | none | **[verified]** |
+| `7B` | connect (session-less), some C3 firmware | text `commKey=<password>,area=O` | **[reported]**, see §2 |
 | `14` | discovery (UDP) | `CallSecurityDevice` | [assumed] |
 | `79` | real-time log, key/value | none | [assumed], firmware without `0B` |
 

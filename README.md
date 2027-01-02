@@ -83,7 +83,7 @@ real-time log). Panels and readers managed by ZKAccess should work.
 | Device | Status |
 |---|---|
 | **MA500** (fingerprint + RFID reader), firmware 6.64 | ✅ **tested, used daily** — fingerprints, cards, codes, phones, reboot |
-| **C3-100 / C3-200 / C3-400** (1/2/4-door access panels) | ✅ **works** — confirmed by a user on a C3-400, multi-door ([#1](https://github.com/Avataar120/pyzkaccess/issues/1)) and the 4 auxiliary outputs ([#2](https://github.com/Avataar120/pyzkaccess/issues/2)) |
+| **C3-100 / C3-200 / C3-400** (1/2/4-door access panels) | ✅ **works** — confirmed by a user on a C3-400, multi-door ([#1](https://github.com/Avataar120/pyzkaccess/issues/1)) and the 4 auxiliary outputs ([#2](https://github.com/Avataar120/pyzkaccess/issues/2)). Firmware 4.3.3 (2014) and 4.3.4 (2016): reading confirmed by a user ([#4](https://github.com/Avataar120/pyzkaccess/issues/4)) |
 | **inBio 160 / 260 / 460** (fingerprint access panels) | 🟡 expected to work; reports welcome |
 | Other ZKAccess-managed readers and panels | 🟡 very likely — try `zkaccess info` and tell us |
 
@@ -872,6 +872,7 @@ device-assigned slots, buffered transfers...), but the real device remains the r
 | `cannot connect` / timeout | wrong IP, device on another VLAN without routing, firewall, or a firmware that accepts a single session while another program is connected. |
 | `device error -14` | wrong communication password (`ComPwd`). |
 | `device error -13` | command not supported by this firmware. |
+| `device error -98` on connect | C3 firmware that needs another connect command (seen on `AC Ver 4.3.4 Apr 15 2016`): update to a version later than 0.7.7. |
 | no event received | check the polling loop is running; time zone / authorization of the user (event 23 = access denied). |
 | `discover()` finds nothing | broadcasts do not cross routers: use `scan()` with the device's range, or connect by IP. |
 | clock drifts | call `set_time()` daily (the integration does it on each connection). |

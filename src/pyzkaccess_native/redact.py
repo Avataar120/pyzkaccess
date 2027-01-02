@@ -105,9 +105,9 @@ def rtlog_hex(data: bytes, size: int) -> str:
     return " ".join(groups)
 
 
-#: Requests whose data is hidden: passwords, records, record conditions.
-_HIDDEN_REQUESTS = frozenset({Command.CONNECT, Command.CONNECT_SESSIONLESS, Command.SET_DATA,
-                              Command.GET_DATA, Command.DELETE_DATA})
+#: Requests whose data is hidden: passwords (connect requests), records, record conditions.
+_HIDDEN_REQUESTS = frozenset({Command.CONNECT, Command.CONNECT_SESSIONLESS, Command.CONNECT_AREA,
+                              Command.SET_DATA, Command.GET_DATA, Command.DELETE_DATA})
 #: Answers whose data is hidden: records (directly, buffered, or in the real-time log).
 _HIDDEN_ANSWERS = frozenset({Command.GET_DATA, Command.BUFFER_READ, Command.RTLOG_BINARY,
                              Command.RTLOG_KEYVALUE})

@@ -66,7 +66,10 @@ class DeviceState:
 
     def __init__(self, table_config: str = DEFAULT_TABLE_CONFIG, password: str = "",
                  buffer_threshold: int = 4096, chunk_size: int = 1024,
-                 multi_condition_delete: bool = False, rtlog_format: int = 16):
+                 multi_condition_delete: bool = False, rtlog_format: int = 16,
+                 area_connect: bool = False):
+        #: Only accept the 0x7B connect, like a C3-400 with firmware 4.3.4 (issue #4).
+        self.area_connect = area_connect
         #: RTLog record size answered: 16 (MA500) or 36 (C3 panels, UserID as text).
         self.rtlog_format = rtlog_format
         self.tables: Dict[str, Table] = codec.parse_table_config(table_config)
@@ -214,6 +217,18 @@ class _Handler(socketserver.BaseRequestHandler):
                 cmd, _, length = protocol.parse_header(header)
                 frame = protocol.parse_frame(header + self._recv(length + 3))
                 data = frame.data
+                if state.area_connect and cmd in (Command.CONNECT, Command.CONNECT_SESSIONLESS,
+                                                  Command.CONNECT_AREA):
+                    if cmd == Command.CONNECT:
+                        self._send(Reply.ERROR, bytes([256 - 13]), b"")
+                    elif cmd == Command.CONNECT_SESSIONLESS:
+                        self._send(Reply.ERROR, bytes([256 - 98]), b"")
+                    elif data.decode() != f"commKey={state.password},area=O":
+                        # Assumed: the code a real panel gives for a wrong password is not known.
+                        self._send(Reply.ERROR, bytes([256 - 14]), b"")
+                    else:
+                        self._send(Reply.OK, b"", b"")
+                    continue
                 if cmd == Command.CONNECT:
                     if data[4:].decode() != state.password:
                         self._send(Reply.ERROR, bytes([256 - 14]), data[:4])
@@ -307,9 +322,13 @@ def main() -> None:
                         help="real-time log record size (36 = C3 panels with a recent firmware)")
     parser.add_argument("--c3", action="store_true",
                         help="emulate a C3-400 panel: text UserIDs and 36-byte real-time log")
+    parser.add_argument("--area-connect", action="store_true",
+                        help="only accept the 0x7B connect, like a C3-400 with firmware 4.3.4")
     args = parser.parse_args()
-    state = (DeviceState(C3_TABLE_CONFIG, password=args.password, rtlog_format=36) if args.c3
-             else DeviceState(password=args.password, rtlog_format=args.rtlog_format))
+    state = (DeviceState(C3_TABLE_CONFIG, password=args.password, rtlog_format=36,
+                         area_connect=args.area_connect) if args.c3
+             else DeviceState(password=args.password, rtlog_format=args.rtlog_format,
+                              area_connect=args.area_connect))
     server = Emulator(args.host, args.port, state)
     print(f"Emulated device listening on {args.host}:{server.port} (Ctrl+C to stop)")
     try:
