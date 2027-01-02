@@ -235,7 +235,7 @@ The answer is a sequence of 16-byte records **[verified]**:
 
 | Bytes | Access event | Door/alarm status (code 255) |
 |---|---|---|
-| 0-3 | card number (LE) | alarm state, one byte per door |
+| 0-3 | card number (LE) | alarm state, one byte per door: bit 0 = door forced open; it can stay set after the door is closed again **[reported, [#4](https://github.com/Avataar120/pyzkaccess/issues/4)]** |
 | 4-7 | UserID (LE) | door sensor, one byte per door (0 none, 1 closed, 2 open) |
 | 8 | verification mode | |
 | 9 | door number | |
